@@ -291,13 +291,13 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
       onCut={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
-      {/* MARCA DE AGUA FORENSE VISIBLE ANTICAPTURA */}
-      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.12] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
+      {/* MARCA DE AGUA FORENSE EN CELESTE MUY TENUE ANTICAPTURA */}
+      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.06] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
         {Array.from({ length: 12 }).map((_, idx) => (
           <div
             key={idx}
             className={`whitespace-nowrap text-[10px] sm:text-[11px] font-mono font-black tracking-[0.2em] text-center ${
-              idx % 2 === 0 ? 'text-white' : 'text-red-400'
+              idx % 2 === 0 ? 'text-sky-300' : 'text-cyan-200'
             } ${idx % 2 === 1 ? 'translate-x-12' : '-translate-x-6'}`}
           >
             {`${forensicStamp}   •   ${forensicStamp}`}

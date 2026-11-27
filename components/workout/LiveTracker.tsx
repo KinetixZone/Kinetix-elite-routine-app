@@ -649,9 +649,36 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     );
   };
 
-  const folioCode = `KFX-JG-${(user?.id || 'ATLETA').slice(-4).toUpperCase()}-${new Date().toISOString().slice(5, 10).replace('-', '')}`;
-  const forensicStamp = `🔒 PROPIEDAD INTELECTUAL KINETIX • LIC. JORGE GONZÁLEZ • ${(user?.name || 'ATLETA').toUpperCase()} • FOLIO ${folioCode} • ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const todayDateStr = new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const nowTimeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const sessionShortId = (workout?.id || 'SESION').slice(-8).toUpperCase();
+  const athleteShortId = (user?.id || 'ATLETA').slice(-6).toUpperCase();
+  const folioCode = `KFX-${athleteShortId}-${sessionShortId}`;
+  const forensicStamp = `KINETIX • LIC. JORGE GONZÁLEZ • ${(user?.name || 'ATLETA').toUpperCase()} • SESIÓN ${folioCode} • ${todayDateStr} ${nowTimeStr}`;
   const activeIdx = expandedIdx !== null ? expandedIdx : 0;
+
+  const renderVideoWatermark = () => (
+    <div
+      aria-hidden="true"
+      className="absolute inset-0 z-20 pointer-events-none select-none overflow-hidden flex flex-col justify-between p-2.5"
+    >
+      <div className="flex justify-between items-center text-[8px] sm:text-[9px] font-mono font-bold tracking-wider text-sky-200/40">
+        <span>{todayDateStr} · {nowTimeStr}</span>
+        <span>ID: {folioCode}</span>
+      </div>
+      <div className="rotate-[-16deg] scale-110 flex flex-col gap-3 opacity-85">
+        <p className="whitespace-nowrap text-[9px] sm:text-[10px] font-mono font-black tracking-[0.18em] text-sky-300/20 text-center">
+          {`${forensicStamp} • ${forensicStamp}`}
+        </p>
+        <p className="whitespace-nowrap text-[9px] sm:text-[10px] font-mono font-black tracking-[0.18em] text-cyan-200/15 text-center translate-x-6">
+          {`${forensicStamp} • ${forensicStamp}`}
+        </p>
+      </div>
+      <div className="text-right text-[8px] font-mono font-bold tracking-widest text-sky-300/35">
+        © KINETIX · {(user?.name || 'ATLETA').toUpperCase()}
+      </div>
+    </div>
+  );
 
   return (
     <div 
@@ -681,13 +708,13 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
         </div>
       )}
 
-      {/* CAPA FORENSE ANTICAPTURA VISIBLE (PROPIEDAD INTELECTUAL) */}
-      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.14] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
+      {/* CAPA FORENSE ANTICAPTURA EN CELESTE MUY TENUE SOBRE TABLAS DE ENTRENAMIENTO */}
+      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.06] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
         {Array.from({ length: 12 }).map((_, idx) => (
           <div
             key={idx}
             className={`whitespace-nowrap text-[10px] sm:text-[11px] font-mono font-black tracking-[0.2em] text-center ${
-              idx % 2 === 0 ? 'text-white' : 'text-red-400'
+              idx % 2 === 0 ? 'text-sky-300' : 'text-cyan-200'
             } ${idx % 2 === 1 ? 'translate-x-12' : '-translate-x-6'}`}
           >
             {`${forensicStamp}   •   ${forensicStamp}`}
@@ -1100,6 +1127,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
                                     allowFullScreen
                                   />
+                                  {renderVideoWatermark()}
                                 </div>
                               </div>
                             )}
@@ -1130,6 +1158,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
                                     allowFullScreen
                                   />
+                                  {renderVideoWatermark()}
                                 </div>
                               </div>
                             )}
@@ -1158,6 +1187,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
                                       allowFullScreen
                                     />
+                                    {renderVideoWatermark()}
                                   </div>
                                 )}
                                 <div className="space-y-2">
@@ -1189,6 +1219,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
                                 allowFullScreen
                               />
+                              {renderVideoWatermark()}
                             </div>
                           </div>
                         )}
