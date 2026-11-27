@@ -134,6 +134,8 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
   const [undoStack, setUndoStack] = useState<Exercise[][]>([]);
   const [filter, setFilter] = useState('Todos');
   const [search, setSearch] = useState('');
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 24;
   const [viewVideo, setViewVideo] = useState<string | null>(null);
@@ -141,6 +143,7 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setExercises(storageService.getExercises());
@@ -170,17 +173,59 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
     return ['Todos', ...cats.sort()];
   }, [exercises]);
 
+  const normalizeSearch = (txt: string) =>
+    (txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  const getExerciseSearchBlob = (ex: Exercise) =>
+    normalizeSearch([
+      ex.name,
+      ex.muscleGroup,
+      ex.technique || '',
+      ...(ex.commonErrors || []),
+      ex.id
+    ].join(' '));
+
   const filteredList = useMemo(() => {
+    const q = normalizeSearch(search.trim());
     return exercises.filter(ex => {
-      const matchesSearch = ex.name.toLowerCase().includes(search.toLowerCase()) || ex.muscleGroup.toLowerCase().includes(search.toLowerCase());
       const matchesFilter = filter === 'Todos' || ex.muscleGroup === filter;
-      return matchesSearch && matchesFilter;
+      if (!matchesFilter) return false;
+      if (!q) return true;
+      return getExerciseSearchBlob(ex).includes(q);
     });
   }, [exercises, filter, search]);
 
+  const autocompleteSuggestions = useMemo(() => {
+    const q = normalizeSearch(search.trim());
+    if (!q) return [];
+    const scored = exercises
+      .map(ex => {
+        const nameNorm = normalizeSearch(ex.name);
+        const groupNorm = normalizeSearch(ex.muscleGroup);
+        const blob = getExerciseSearchBlob(ex);
+        if (!blob.includes(q)) return null;
+        const score = nameNorm.startsWith(q) ? 3 : nameNorm.includes(q) ? 2 : groupNorm.includes(q) ? 1 : 0;
+        return { ex, score };
+      })
+      .filter((item): item is { ex: Exercise; score: number } => item !== null)
+      .sort((a, b) => b.score - a.score || a.ex.name.localeCompare(b.ex.name));
+    return scored.slice(0, 8).map(s => s.ex);
+  }, [exercises, search]);
+
   useEffect(() => {
     setPage(1);
+    setActiveSuggestionIdx(-1);
   }, [filter, search]);
+
+  useEffect(() => {
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, []);
 
   const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -345,17 +390,78 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
          </div>
        )}
 
-       {/* SEARCH & FILTER BAR */}
+       {/* SEARCH CON AUTOCOMPLETADO & FILTER BAR */}
        <div className="sticky top-0 z-30 bg-[#050507]/95 backdrop-blur-xl py-4 -mx-4 px-4 md:mx-0 md:px-0 border-b border-white/5 mb-6 space-y-3">
-          <div className="relative">
+          <div ref={searchBoxRef} className="relative">
              <input 
                type="text" 
-               placeholder="Buscar ejercicio por nombre o grupo muscular..." 
-               className="w-full bg-[#0F0F11] border border-white/10 rounded-2xl py-3.5 pl-12 pr-4 text-white font-bold placeholder-white/30 focus:border-red-600 outline-none transition-colors"
+               placeholder="Buscar por nombre, músculo o tag (ej. flex, power, polea, escapular)..." 
+               className="w-full bg-[#0F0F11] border border-white/10 rounded-2xl py-3.5 pl-12 pr-10 text-white font-bold placeholder-white/30 focus:border-cyan-500 outline-none transition-colors"
                value={search}
-               onChange={e => setSearch(e.target.value)}
+               onFocus={() => setShowSuggestions(true)}
+               onChange={e => {
+                 setSearch(e.target.value);
+                 setShowSuggestions(true);
+               }}
+               onKeyDown={e => {
+                 if (!showSuggestions || autocompleteSuggestions.length === 0) return;
+                 if (e.key === 'ArrowDown') {
+                   e.preventDefault();
+                   setActiveSuggestionIdx(prev => (prev + 1) % autocompleteSuggestions.length);
+                 } else if (e.key === 'ArrowUp') {
+                   e.preventDefault();
+                   setActiveSuggestionIdx(prev => (prev <= 0 ? autocompleteSuggestions.length - 1 : prev - 1));
+                 } else if (e.key === 'Enter' && activeSuggestionIdx >= 0) {
+                   e.preventDefault();
+                   const chosen = autocompleteSuggestions[activeSuggestionIdx];
+                   setSearch(chosen.name);
+                   setFilter('Todos');
+                   setShowSuggestions(false);
+                 } else if (e.key === 'Escape') {
+                   setShowSuggestions(false);
+                 }
+               }}
              />
              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40">🔍</span>
+             {search && (
+               <button
+                 type="button"
+                 onClick={() => { setSearch(''); setShowSuggestions(false); }}
+                 className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-black text-white/70 flex items-center justify-center"
+                 title="Limpiar búsqueda"
+               >
+                 ✕
+               </button>
+             )}
+
+             {showSuggestions && autocompleteSuggestions.length > 0 && (
+               <div className="absolute left-0 right-0 top-full mt-2 bg-[#121217] border border-cyan-500/35 rounded-2xl shadow-2xl overflow-hidden z-50 divide-y divide-white/5">
+                 {autocompleteSuggestions.map((item, idx) => (
+                   <button
+                     key={item.id}
+                     type="button"
+                     onClick={() => {
+                       setSearch(item.name);
+                       setFilter('Todos');
+                       setShowSuggestions(false);
+                     }}
+                     className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                       idx === activeSuggestionIdx ? 'bg-cyan-500/20 text-white' : 'hover:bg-white/5 text-white/90'
+                     }`}
+                   >
+                     <div className="min-w-0">
+                       <p className="text-xs font-black uppercase italic truncate">{item.name}</p>
+                       {item.technique && (
+                         <p className="text-[10px] text-white/45 truncate">{item.technique}</p>
+                       )}
+                     </div>
+                     <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 shrink-0">
+                       {item.muscleGroup}
+                     </span>
+                   </button>
+                 ))}
+               </div>
+             )}
           </div>
           
           <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-1">

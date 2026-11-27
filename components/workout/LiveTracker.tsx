@@ -1667,13 +1667,13 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                       try {
                         localStorage.removeItem(draftKey);
                       } catch {}
-                      const updatedLogs = progress.workoutLogs.map(log => ({ 
+                      const updatedLogs = progress.workoutLogs.map((log, idx) => ({ 
                         ...log, 
                         athleteId: user?.id,
                         workoutId: workout.id,
                         workoutName: workout.publicTitle || workout.name,
                         notes: exerciseNotes[log.exerciseId]?.trim() || log.notes,
-                        feedback 
+                        ...(idx === 0 ? { feedback } : {})
                       }));
                       await onFinish({ ...progress, workoutLogs: updatedLogs, sessionFeedback: feedback });
                       setIsClosingSession(false);

@@ -236,7 +236,7 @@ const App: React.FC = () => {
       workoutName: log.workoutName || currentWorkout.publicTitle || currentWorkout.name
     }));
     await storageService.saveSessionLogs(enrichedLogs);
-    await storageService.markSessionComplete(currentWorkout.id, user?.id);
+    await storageService.markSessionComplete(currentWorkout.id, user?.id, progress.sessionFeedback);
     await refreshWorkoutContext();
     setView(user?.role === 'client' ? 'athlete_home' : 'home');
   };

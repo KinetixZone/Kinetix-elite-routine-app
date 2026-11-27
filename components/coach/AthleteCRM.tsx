@@ -1426,6 +1426,29 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                               </div>
                             )}
 
+                            {Array.isArray(selectedSecurityAudit.recentFeedbacks) && selectedSecurityAudit.recentFeedbacks.length > 0 && (
+                              <div className="bg-emerald-950/20 border border-emerald-500/25 rounded-2xl p-3 space-y-2">
+                                <p className="text-[9px] font-black uppercase tracking-wider text-emerald-300">
+                                  💬 Cómo se sintió el Atleta (Últimos Cierres)
+                                </p>
+                                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                                  {selectedSecurityAudit.recentFeedbacks.slice(0, 5).map((fb: any, idx: number) => (
+                                    <div key={idx} className="bg-black/45 border border-white/5 rounded-xl px-3 py-2 text-[10px] space-y-0.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="font-bold text-white">{fb.workoutName} · {fb.dateIso}</span>
+                                        <span className="font-mono font-bold text-cyan-300">
+                                          RPE @{fb.rpe} · Fatiga {fb.fatigue}/5
+                                        </span>
+                                      </div>
+                                      {fb.notes && (
+                                        <p className="text-white/80 italic">"{fb.notes}"</p>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                             {Array.isArray(selectedSecurityAudit.recentOpens) && selectedSecurityAudit.recentOpens.length > 0 && (
                               <div className="space-y-1.5">
                                 <p className="text-[9px] font-black uppercase tracking-wider text-white/40">Últimas Aperturas (máx. 10)</p>

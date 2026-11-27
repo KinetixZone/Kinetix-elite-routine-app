@@ -1,5 +1,5 @@
 
-import { User, Workout, WorkoutLog, Exercise, BodyMetric, Goal, UserLevel, WorkoutExercise, PRRecord, CalendarEvent } from '../types/kinetix';
+import { User, Workout, WorkoutLog, Exercise, BodyMetric, Goal, UserLevel, WorkoutExercise, PRRecord, CalendarEvent, SessionFeedback } from '../types/kinetix';
 import { EXERCISES_DB } from '../constants/exercises';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 
@@ -147,6 +147,15 @@ export interface SecurityAlertEntry {
   deviceLabel?: string;
 }
 
+export interface AthleteFeelingEntry {
+  at: string;
+  dateIso: string;
+  workoutName: string;
+  rpe: number;
+  fatigue: number;
+  notes?: string;
+}
+
 export interface AthleteSecurityAudit {
   athleteId: string;
   athleteName: string;
@@ -158,6 +167,7 @@ export interface AthleteSecurityAudit {
   lastSessionCompleted: boolean;
   recentOpens: AthleteOpenEntry[];
   recentAlerts: SecurityAlertEntry[];
+  recentFeedbacks?: AthleteFeelingEntry[];
   totalMultiDeviceAlerts: number;
   totalCaptureAlerts: number;
   lastAlertAt?: string;
@@ -1783,7 +1793,7 @@ class StorageService {
     return localStorage.getItem(`kinetix_reopened_${athleteId}`) === todayStr && latestDoneTs === 0;
   }
 
-  async markSessionComplete(workoutId: string, athleteId?: string): Promise<void> {
+  async markSessionComplete(workoutId: string, athleteId?: string, sessionFeedback?: SessionFeedback): Promise<void> {
     const todayStr = this.getServerTodayIsoSync();
     const nowIso = new Date().toISOString();
     const nowMs = Date.now();
@@ -1812,7 +1822,8 @@ class StorageService {
         timestamp: nowIso,
         isPR: false,
         workoutId,
-        notes: `[SESSION_DONE:${workoutId}:${todayStr}]`
+        notes: `[SESSION_DONE:${workoutId}:${todayStr}]`,
+        feedback: sessionFeedback
       };
       const prevLogs = this.getAllLogs().filter(
         l =>
@@ -1823,7 +1834,7 @@ class StorageService {
           )
       );
       localStorage.setItem(KEYS.LOG_HISTORY, JSON.stringify([doneMarker, ...prevLogs].slice(0, 250)));
-      await this.markSessionOpenCompleted(athleteId, workoutId);
+      await this.markSessionOpenCompleted(athleteId, workoutId, sessionFeedback);
 
       if (isSupabaseConfigured) {
         try {
@@ -3307,6 +3318,7 @@ class StorageService {
       lastSessionCompleted: sameDaySameWorkoutSameDevice ? !!prev?.lastSessionCompleted : false,
       recentOpens: recentOpens.slice(0, 10),
       recentAlerts: recentAlerts.slice(0, 10),
+      recentFeedbacks: Array.isArray(prev?.recentFeedbacks) ? prev!.recentFeedbacks.slice(0, 8) : [],
       totalMultiDeviceAlerts,
       totalCaptureAlerts,
       lastAlertAt,
@@ -3361,6 +3373,7 @@ class StorageService {
       lastSessionCompleted: !!prev?.lastSessionCompleted,
       recentOpens: Array.isArray(prev?.recentOpens) ? prev!.recentOpens.slice(0, 10) : [],
       recentAlerts,
+      recentFeedbacks: Array.isArray(prev?.recentFeedbacks) ? prev!.recentFeedbacks.slice(0, 8) : [],
       totalMultiDeviceAlerts: prev?.totalMultiDeviceAlerts || 0,
       totalCaptureAlerts: (prev?.totalCaptureAlerts || 0) + 1,
       lastAlertAt: nowIso,
@@ -3369,24 +3382,54 @@ class StorageService {
     await this.upsertSecurityAuditCloud(nextAudit);
   }
 
-  async markSessionOpenCompleted(athleteId: string, workoutId: string): Promise<void> {
+  async markSessionOpenCompleted(athleteId: string, workoutId: string, sessionFeedback?: SessionFeedback): Promise<void> {
     const prev = this.getAthleteSecurityAudit(athleteId);
-    if (!prev) return;
+    const athName = this.getAthletes().find(a => a.id === athleteId)?.name || 'Atleta';
+    const workoutName = this.getWorkoutById(workoutId)?.publicTitle || this.getWorkoutById(workoutId)?.name || prev?.lastWorkoutName || 'Sesión Kinetix';
     const nowIso = new Date().toISOString();
     const todayStr = this.getServerTodayIsoSync();
     let updated = false;
-    const recentOpens = (prev.recentOpens || []).map((entry, idx) => {
+    const recentOpens = (prev?.recentOpens || []).map((entry, idx) => {
       if (!entry.completed && (entry.workoutId === workoutId || (idx === 0 && entry.dateIso === todayStr))) {
         updated = true;
         return { ...entry, completed: true, completedAt: nowIso };
       }
       return entry;
     });
-    if (!updated && prev.lastSessionCompleted) return;
+    const prevFeedbacks = Array.isArray(prev?.recentFeedbacks) ? prev!.recentFeedbacks : [];
+    const nextFeedbacks = sessionFeedback
+      ? [
+          {
+            at: nowIso,
+            dateIso: todayStr,
+            workoutName,
+            rpe: sessionFeedback.rpe,
+            fatigue: sessionFeedback.fatigue,
+            notes: sessionFeedback.notes?.trim() || undefined
+          },
+          ...prevFeedbacks.filter(f => !(f.dateIso === todayStr && f.workoutName === workoutName))
+        ].slice(0, 8)
+      : prevFeedbacks;
+
+    if (!prev && !sessionFeedback) return;
+    if (prev && !updated && prev.lastSessionCompleted && !sessionFeedback) return;
+
     const nextAudit: AthleteSecurityAudit = {
-      ...prev,
+      athleteId,
+      athleteName: prev?.athleteName || athName,
+      activeDeviceId: prev?.activeDeviceId || this.getOrCreateDeviceId(),
+      activeDeviceLabel: prev?.activeDeviceLabel || this.getDeviceLabel(),
+      lastOpenedAt: prev?.lastOpenedAt || nowIso,
+      lastWorkoutId: prev?.lastWorkoutId || workoutId,
+      lastWorkoutName: prev?.lastWorkoutName || workoutName,
       lastSessionCompleted: true,
-      recentOpens
+      recentOpens,
+      recentAlerts: Array.isArray(prev?.recentAlerts) ? prev!.recentAlerts.slice(0, 10) : [],
+      recentFeedbacks: nextFeedbacks,
+      totalMultiDeviceAlerts: prev?.totalMultiDeviceAlerts || 0,
+      totalCaptureAlerts: prev?.totalCaptureAlerts || 0,
+      lastAlertAt: prev?.lastAlertAt,
+      lastAlertMessage: prev?.lastAlertMessage
     };
     await this.upsertSecurityAuditCloud(nextAudit);
   }
