@@ -466,7 +466,6 @@ class StorageService {
   }
   logout() {
     localStorage.removeItem(KEYS.USER);
-    localStorage.removeItem(KEYS.WORKOUT_TEMPLATES);
     localStorage.removeItem(this.TEMPLATES_META_KEY);
     localStorage.removeItem(KEYS.CALENDAR);
   }
@@ -892,9 +891,11 @@ class StorageService {
       if (!error && data) {
         const w = data as Workout;
         if (isFutureRestricted(w)) return undefined;
-        const current: Workout[] = JSON.parse(localStorage.getItem(KEYS.WORKOUT_TEMPLATES) || '[]');
+        const user = this.getUser();
+        const targetKey = this.getTemplatesStorageKey(user?.role === 'client' ? user.id : undefined);
+        const current: Workout[] = JSON.parse(localStorage.getItem(targetKey) || '[]');
         const next = [...current.filter(t => t.id !== w.id), w];
-        localStorage.setItem(KEYS.WORKOUT_TEMPLATES, JSON.stringify(next));
+        localStorage.setItem(targetKey, JSON.stringify(next));
         return w;
       }
     } catch {}
@@ -916,10 +917,15 @@ class StorageService {
     } catch {}
   }
 
+  private getTemplatesStorageKey(athleteId?: string): string {
+    return athleteId ? `${KEYS.WORKOUT_TEMPLATES}_ath_${athleteId}` : KEYS.WORKOUT_TEMPLATES;
+  }
+
   private getLocalTemplatesScoped(athleteId?: string): Workout[] {
     let localTemplates: Workout[] = [];
+    const scopedKey = this.getTemplatesStorageKey(athleteId);
     try {
-      const localData = localStorage.getItem(KEYS.WORKOUT_TEMPLATES);
+      const localData = localStorage.getItem(scopedKey) || (athleteId ? localStorage.getItem(KEYS.WORKOUT_TEMPLATES) : null);
       if (localData) localTemplates = JSON.parse(localData);
     } catch {
       localTemplates = [];
@@ -955,6 +961,7 @@ class StorageService {
 
     const promise = (async (): Promise<Workout[]> => {
       let cloudTemplates: Workout[] = [];
+      let cloudFetchOk = false;
       const cutoff30d = this.getLocalTodayIso(new Date(Date.now() - 30 * 86400000));
 
       if (isSupabaseConfigured) {
@@ -969,6 +976,7 @@ class StorageService {
           const { data, error } = await query;
           if (!error && data) {
             cloudTemplates = data as Workout[];
+            cloudFetchOk = true;
           }
         } catch (e) {
           console.warn('Supabase Fetch Error, usando caché local', e);
@@ -976,7 +984,6 @@ class StorageService {
       }
 
       const localScoped = this.getLocalTemplatesScoped(athleteId);
-
       const catalog = this.getExercises();
 
       if (athleteId) {
@@ -989,12 +996,14 @@ class StorageService {
         localScoped.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
         cloudTemplates.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
         const athleteOnly = Array.from(map.values());
-        localStorage.setItem(KEYS.WORKOUT_TEMPLATES, JSON.stringify(athleteOnly));
+        // Guardar en caché aislada del atleta para no sobrescribir las rutinas maestras del coach/dueña
+        localStorage.setItem(this.getTemplatesStorageKey(athleteId), JSON.stringify(athleteOnly));
         this.writeTemplatesCacheMeta(scopeKey);
         return athleteOnly;
       }
 
       const deletedIds = new Set(this.getDeletedTemplateIds());
+      const cloudIdSet = new Set(cloudTemplates.map(t => t.id));
       const mergedMap = new Map<string, Workout>();
       PRESET_WORKOUT_TEMPLATES.forEach(p => {
         if (!deletedIds.has(p.id)) mergedMap.set(p.id, this.repairTemplateExerciseRefs(p, catalog).workout);
@@ -1013,6 +1022,19 @@ class StorageService {
       const merged = Array.from(mergedMap.values());
       localStorage.setItem(KEYS.WORKOUT_TEMPLATES, JSON.stringify(merged));
       this.writeTemplatesCacheMeta(scopeKey);
+
+      // Si existen rutinas maestras locales creadas sin subir aún a Supabase, respaldarlas en segundo plano
+      if (isSupabaseConfigured && cloudFetchOk) {
+        const unsyncedMasters = localScoped.filter(
+          t => !isSystemTemplateRow(t.id) && !deletedIds.has(t.id) && t.isTemplate !== false && !cloudIdSet.has(t.id) && !PRESET_WORKOUT_TEMPLATES.some(p => p.id === t.id)
+        );
+        for (const pending of unsyncedMasters) {
+          try {
+            await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(pending));
+          } catch {}
+        }
+      }
+
       return merged;
     })().finally(() => {
       this.templatesInflight.delete(scopeKey);
@@ -1031,7 +1053,7 @@ class StorageService {
   ): Promise<Workout[]> {
     const scopeKey = athleteId || 'staff';
     const meta = this.readTemplatesCacheMeta();
-    const hasRawCache = !!localStorage.getItem(KEYS.WORKOUT_TEMPLATES);
+    const hasRawCache = !!localStorage.getItem(this.getTemplatesStorageKey(athleteId));
     const isCacheFresh =
       !options?.forceCloud &&
       hasRawCache &&
@@ -1144,23 +1166,50 @@ class StorageService {
     };
   }
 
-  // NUEVO: saveTemplate limpia campos extra antes de subir a Supabase para evitar rechazos o basura
-  async saveTemplate(template: Workout) {
+  // NUEVO: saveTemplate limpia campos extra antes de subir a Supabase y verifica errores de red/BD
+  async saveTemplate(template: Workout): Promise<{ synced: boolean; error?: string }> {
     const deletedIds = this.getDeletedTemplateIds().filter(id => id !== template.id);
     localStorage.setItem('kinetix_deleted_templates', JSON.stringify(deletedIds));
 
-    const localTemplates = JSON.parse(localStorage.getItem(KEYS.WORKOUT_TEMPLATES) || '[]');
+    const currentUser = this.getUser();
+    const targetKey = this.getTemplatesStorageKey(currentUser?.role === 'client' ? currentUser.id : undefined);
+    const localTemplates = JSON.parse(localStorage.getItem(targetKey) || '[]');
     const idx = localTemplates.findIndex((t: any) => t.id === template.id);
     if (idx >= 0) localTemplates[idx] = template; else localTemplates.push(template);
-    localStorage.setItem(KEYS.WORKOUT_TEMPLATES, JSON.stringify(localTemplates));
-    const currentUser = this.getUser();
+    localStorage.setItem(targetKey, JSON.stringify(localTemplates));
+
+    // Si es rutina asignada a un atleta y ya existe caché aislada de ese atleta, actualizarla también
+    if (currentUser?.role !== 'client' && template.assignedTo) {
+      const athKey = this.getTemplatesStorageKey(template.assignedTo);
+      try {
+        const rawAth = localStorage.getItem(athKey);
+        if (rawAth) {
+          const athList = JSON.parse(rawAth);
+          if (Array.isArray(athList)) {
+            const aIdx = athList.findIndex((t: any) => t.id === template.id);
+            if (aIdx >= 0) athList[aIdx] = template; else athList.push(template);
+            localStorage.setItem(athKey, JSON.stringify(athList));
+          }
+        }
+      } catch {}
+    }
+
     this.writeTemplatesCacheMeta(currentUser?.role === 'client' ? currentUser.id : 'staff');
 
     if (isSupabaseConfigured) {
-        try {
-            await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(template));
-        } catch (e) { console.error("Error al sincronizar con Nube", e); }
+      try {
+        const { error } = await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(template));
+        if (error) {
+          console.warn('Supabase saveTemplate error (respaldado localmente):', error.message);
+          return { synced: false, error: error.message };
+        }
+        return { synced: true };
+      } catch (e: any) {
+        console.error('Error al sincronizar con Nube', e);
+        return { synced: false, error: e?.message || 'Error de red' };
+      }
     }
+    return { synced: true };
   }
 
   async deleteTemplate(templateId: string) {
@@ -1193,12 +1242,19 @@ class StorageService {
 
   getWorkoutById(id: string): Workout | undefined {
     try {
-      const data = localStorage.getItem(KEYS.WORKOUT_TEMPLATES);
-      const all: Workout[] = data ? JSON.parse(data) : [];
-      const found = all.find(w => w.id === id) || PRESET_WORKOUT_TEMPLATES.find(p => p.id === id);
+      const user = this.getUser();
+      const scopedList: Workout[] = user?.role === 'client'
+        ? JSON.parse(localStorage.getItem(this.getTemplatesStorageKey(user.id)) || '[]')
+        : [];
+      const staffData = localStorage.getItem(KEYS.WORKOUT_TEMPLATES);
+      const staffList: Workout[] = staffData ? JSON.parse(staffData) : [];
+      const found =
+        scopedList.find(w => w.id === id) ||
+        staffList.find(w => w.id === id) ||
+        PRESET_WORKOUT_TEMPLATES.find(p => p.id === id);
       if (
         found &&
-        this.getUser()?.role === 'client' &&
+        user?.role === 'client' &&
         found.scheduledDate &&
         String(found.scheduledDate).slice(0, 10) > this.getServerTodayIsoSync()
       ) {

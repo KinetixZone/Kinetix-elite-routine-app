@@ -58,8 +58,67 @@ const App: React.FC = () => {
   const [availableTemplates, setAvailableTemplates] = useState<Workout[]>([]); 
   const [isLoading, setIsLoading] = useState(true);
   const [showUnitConverter, setShowUnitConverter] = useState(false);
+  const [crmBadgeCount, setCrmBadgeCount] = useState(0);
+
+  const CRM_LAST_SEEN_KEY = 'kinetix_crm_last_seen_at';
+
+  const computeCrmBadgeCount = useCallback(() => {
+    if (!user || user.role === 'client') {
+      setCrmBadgeCount(0);
+      return;
+    }
+    try {
+      const todayIso = storageService.getServerTodayIsoSync();
+      const rawSeen = localStorage.getItem(CRM_LAST_SEEN_KEY);
+      const lastSeenMs = rawSeen
+        ? new Date(rawSeen).getTime()
+        : new Date(`${todayIso}T00:00:00`).getTime();
+
+      const updatedAthleteIds = new Set<string>();
+      const allLogs = storageService.getAllLogs();
+      for (const log of allLogs) {
+        if (!log.athleteId || !log.timestamp) continue;
+        if (log.exerciseId === 'kinetix-session-reopen') continue;
+        const tsMs = new Date(log.timestamp).getTime() || 0;
+        if (tsMs <= lastSeenMs) continue;
+        const hasFeedback = !!log.feedback && (!!log.feedback.rpe || !!log.feedback.notes?.trim());
+        const isCompletion =
+          log.exerciseId === 'kinetix-session-done' ||
+          log.exerciseId === 'kinetix-class-log' ||
+          Number(log.weight || 0) > 0 ||
+          Number(log.reps || 0) > 0;
+        if (hasFeedback || isCompletion) {
+          updatedAthleteIds.add(log.athleteId);
+        }
+      }
+
+      const audits = storageService.getSecurityAudits();
+      Object.values(audits).forEach(audit => {
+        if (!audit?.athleteId) return;
+        const hasNewCompletion = (audit.recentOpens || []).some(
+          o => o.completed && o.completedAt && (new Date(o.completedAt).getTime() || 0) > lastSeenMs
+        );
+        const hasNewFeedback = (audit.recentFeedbacks || []).some(
+          f => f.at && (new Date(f.at).getTime() || 0) > lastSeenMs
+        );
+        if (hasNewCompletion || hasNewFeedback) {
+          updatedAthleteIds.add(audit.athleteId);
+        }
+      });
+
+      setCrmBadgeCount(updatedAthleteIds.size);
+    } catch {
+      setCrmBadgeCount(0);
+    }
+  }, [user]);
 
   const navigateTo = useCallback((nextView: AppView) => {
+    if (nextView === 'crm') {
+      try {
+        localStorage.setItem(CRM_LAST_SEEN_KEY, new Date().toISOString());
+      } catch {}
+      setCrmBadgeCount(0);
+    }
     setView(prev => {
       if (prev === nextView) return prev;
       setNavHistory(h => [...h.slice(-15), prev]);
@@ -185,17 +244,29 @@ const App: React.FC = () => {
       }),
       calendarService.syncCalendarFromCloud(athleteScope),
       storageService.syncLogsFromCloud(athleteScope),
-      storageService.syncAthletesFromCloud()
+      storageService.syncAthletesFromCloud(),
+      user.role !== 'client' ? storageService.syncSecurityAuditsFromCloud() : Promise.resolve({})
     ]);
     setAvailableTemplates(templates);
     await applyScheduledWorkout(templates);
-  }, [user]);
+    computeCrmBadgeCount();
+  }, [user, computeCrmBadgeCount]);
 
   useEffect(() => {
-    if (user && (view === 'athlete_home' || view === 'home')) {
-        refreshWorkoutContext();
+    if (!user) return;
+    if (view === 'crm') {
+      try {
+        localStorage.setItem(CRM_LAST_SEEN_KEY, new Date().toISOString());
+      } catch {}
+      setCrmBadgeCount(0);
+      return;
     }
-  }, [user, view, refreshWorkoutContext]);
+    if (view === 'athlete_home' || view === 'home') {
+      void refreshWorkoutContext();
+    } else if (user.role !== 'client') {
+      computeCrmBadgeCount();
+    }
+  }, [user, view, refreshWorkoutContext, computeCrmBadgeCount]);
 
   const handleLoginSuccess = (newUser: User) => {
       setUser(newUser);
@@ -391,8 +462,18 @@ const App: React.FC = () => {
                 <span className="text-base md:text-xl">📊</span>
                 <span className="text-[9px] font-black uppercase tracking-wide">Inicio</span>
             </button>
-            <button onClick={() => navigateTo('crm')} className={`flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'crm' ? 'text-red-500 bg-red-500/10' : 'text-white/55 hover:text-white'}`}>
-                <span className="text-base md:text-xl">👥</span>
+            <button onClick={() => navigateTo('crm')} className={`relative flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'crm' ? 'text-red-500 bg-red-500/10' : 'text-white/55 hover:text-white'}`}>
+                <span className="relative text-base md:text-xl">
+                  👥
+                  {crmBadgeCount > 0 && view !== 'crm' && (
+                    <span
+                      className="absolute -top-1 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-black leading-none flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.85)] animate-pulse"
+                      title={`${crmBadgeCount} atleta(s) con sesión o feedback nuevo`}
+                    >
+                      {crmBadgeCount > 9 ? '9+' : crmBadgeCount}
+                    </span>
+                  )}
+                </span>
                 <span className="text-[9px] font-black uppercase tracking-wide">Atletas</span>
             </button>
             <button onClick={() => navigateTo('manager')} className={`flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'manager' ? 'text-red-500 bg-red-500/10' : 'text-white/55 hover:text-white'}`}>

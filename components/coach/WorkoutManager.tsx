@@ -25,7 +25,7 @@ export const WorkoutManager: React.FC = () => {
   const [durationFilter, setDurationFilter] = useState<'all' | 'short' | 'medium' | 'long'>('all');
   const [tplSearch, setTplSearch] = useState('');
   const [tplPage, setTplPage] = useState(1);
-  const TPL_PAGE_SIZE = 15;
+  const TPL_PAGE_SIZE = 25;
   const [athleteSearch, setAthleteSearch] = useState('');
   const [editorExSearch, setEditorExSearch] = useState('');
   const [projConfig, setProjConfig] = useState({ 
@@ -226,12 +226,16 @@ export const WorkoutManager: React.FC = () => {
       });
     }
     pushListUndo(templates);
-    await storageService.saveTemplate(prepared);
+    const saveRes = await storageService.saveTemplate(prepared);
     await refreshData();
     setView('list');
     setEditingTemplate(null);
     setEditorUndoStack([]);
-    notify(`✅ Rutina "${prepared.name}" guardada y sincronizada.`);
+    if (saveRes && !saveRes.synced) {
+      notify(`⚠️ "${prepared.name}" guardada localmente, pero falló Supabase (${saveRes.error || 'red'}).`);
+    } else {
+      notify(`✅ Rutina "${prepared.name}" guardada y sincronizada.`);
+    }
   };
 
   const handleDeleteTemplate = async (id: string, name: string) => {
@@ -408,6 +412,17 @@ export const WorkoutManager: React.FC = () => {
                     ↩ Deshacer ({listUndoStack.length})
                   </button>
                 )}
+                <button
+                  onClick={async () => {
+                    const fresh = await storageService.getTemplates(undefined, { forceCloud: true });
+                    setTemplates(fresh.filter(t => t.isTemplate !== false));
+                    notify(`☁️ Nube sincronizada: ${fresh.filter(t => t.isTemplate !== false).length} rutinas maestras.`);
+                  }}
+                  className="px-4 py-3 rounded-xl bg-cyan-500/10 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/30 text-[10px] font-black uppercase tracking-wider transition-all min-h-[44px]"
+                  title="Traer y fusionar todas las rutinas desde Supabase"
+                >
+                  ☁️ Sincronizar
+                </button>
                 <button
                   onClick={async () => {
                     await storageService.restorePresetTemplates();
@@ -690,6 +705,32 @@ export const WorkoutManager: React.FC = () => {
 
               return (
                 <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-white/55 font-bold">
+                    <span>
+                      Mostrando <strong className="text-white">{pagedTemplates.length}</strong> de <strong className="text-white">{filteredTemplates.length}</strong> rutinas maestras
+                    </span>
+                    {totalTplPages > 1 && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={safeTplPage <= 1}
+                          onClick={() => setTplPage(p => Math.max(1, p - 1))}
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[10px] font-black uppercase text-white"
+                        >
+                          ←
+                        </button>
+                        <span className="font-mono text-white/80 tabular-nums">Pág. {safeTplPage}/{totalTplPages}</span>
+                        <button
+                          type="button"
+                          disabled={safeTplPage >= totalTplPages}
+                          onClick={() => setTplPage(p => Math.min(totalTplPages, p + 1))}
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[10px] font-black uppercase text-white"
+                        >
+                          →
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <div className="space-y-3">
                     {pagedTemplates.map(tpl => {
                       const libIdSet = new Set(libraryExercises.map(e => e.id));
