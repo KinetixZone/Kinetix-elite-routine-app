@@ -209,8 +209,35 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     };
   });
 
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(workout.exercises.length > 0 ? 0 : null);
-  const [focusMode, setFocusMode] = useState(true);
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(() => {
+    try {
+      const savedDraft = localStorage.getItem(
+        `kinetix_draft_${user?.id || 'anon'}_${workout.id}_${storageService.getServerTodayIsoSync()}`
+      );
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft);
+        if (typeof parsed?.expandedIdx === 'number' && parsed.expandedIdx >= 0 && parsed.expandedIdx < workout.exercises.length) {
+          return parsed.expandedIdx;
+        }
+      }
+    } catch {}
+    return workout.exercises.length > 0 ? 0 : null;
+  });
+  const [focusMode, setFocusMode] = useState<boolean>(() => {
+    try {
+      const savedDraft = localStorage.getItem(
+        `kinetix_draft_${user?.id || 'anon'}_${workout.id}_${storageService.getServerTodayIsoSync()}`
+      );
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft);
+        if (typeof parsed?.focusMode === 'boolean') return parsed.focusMode;
+      }
+    } catch {}
+    return true;
+  });
+  const [touchLock, setTouchLock] = useState(false);
+  const [unlockHint, setUnlockHint] = useState(false);
+  const lastUnlockTapRef = useRef<number>(0);
   const [displayUnit, setDisplayUnit] = useState<WeightUnit>(user?.preferredUnit || 'kg');
   const [elapsed, setElapsed] = useState(0);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -221,22 +248,28 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [showConverter, setShowConverter] = useState(false);
   const [privacyShield, setPrivacyShield] = useState(false);
   const [securityNotice, setSecurityNotice] = useState<string | null>(null);
+  const [blockedByOtherDevice, setBlockedByOtherDevice] = useState<string | null>(null);
+  const [revokedByOtherDevice, setRevokedByOtherDevice] = useState<string | null>(null);
+  const [isClaimingLock, setIsClaimingLock] = useState(false);
+  const sessionTokenRef = useRef<string>('');
   const [exerciseNotes, setExerciseNotes] = useState<Record<string, string>>({});
 
   useEffect(() => {
     try {
-      if (progress.workoutLogs.length > 0 || Object.keys(progress.performanceData).length > 0) {
+      if (progress.workoutLogs.length > 0 || Object.keys(progress.performanceData).length > 0 || expandedIdx !== 0) {
         localStorage.setItem(
           draftKey,
           JSON.stringify({
             performanceData: progress.performanceData,
             workoutLogs: progress.workoutLogs,
+            expandedIdx,
+            focusMode,
             savedAt: Date.now()
           })
         );
       }
     } catch {}
-  }, [draftKey, progress.performanceData, progress.workoutLogs]);
+  }, [draftKey, progress.performanceData, progress.workoutLogs, expandedIdx, focusMode]);
 
   const previousNoteMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -270,18 +303,96 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     }
   };
 
-  // Bitácora de apertura al entrar al entreno (1 sola fila por atleta · 0 basura en nube)
+  const handleTouchLockUnlockTap = () => {
+    const now = Date.now();
+    if (now - lastUnlockTapRef.current < 900) {
+      setTouchLock(false);
+      setUnlockHint(false);
+      lastUnlockTapRef.current = 0;
+    } else {
+      lastUnlockTapRef.current = now;
+      setUnlockHint(true);
+      setTimeout(() => setUnlockHint(false), 1200);
+    }
+  };
+
+  // Mantener pantalla encendida suavemente mientras está el entrenamiento abierto (si el navegador lo soporta)
+  useEffect(() => {
+    let sentinel: any = null;
+    const requestWake = async () => {
+      try {
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+          sentinel = await (navigator as any).wakeLock.request('screen');
+        }
+      } catch {}
+    };
+    void requestWake();
+    const onVisWake = () => {
+      if (document.visibilityState === 'visible') void requestWake();
+    };
+    document.addEventListener('visibilitychange', onVisWake);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisWake);
+      try { sentinel?.release?.(); } catch {}
+    };
+  }, []);
+
+  // Bitácora + Bloqueo estricto de Sesión Única Activa (impide ver la rutina en 2 dispositivos o pestañas al mismo tiempo)
   useEffect(() => {
     if (!user || user.role !== 'client' || !workout?.id) return;
     let active = true;
+    const tabInstanceId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel(`kinetix_live_${user.id}`);
+        bc.onmessage = (ev) => {
+          if (ev.data?.type === 'CLAIMED' && ev.data?.tabId !== tabInstanceId) {
+            setRevokedByOtherDevice('otra pestaña o ventana');
+          }
+        };
+      }
+    } catch {}
+
     storageService.recordSessionOpen(user, workout).then(res => {
-      if (active && res.multiDeviceDetected) {
+      if (!active) return;
+      if (res.blockedByActiveSession) {
+        setBlockedByOtherDevice(res.previousDeviceLabel || 'otro dispositivo');
+        return;
+      }
+      sessionTokenRef.current = res.sessionToken;
+      try { bc?.postMessage({ type: 'CLAIMED', tabId: tabInstanceId }); } catch {}
+      if (res.multiDeviceDetected) {
         setSecurityNotice(
           `⚠️ Acceso detectado en otro dispositivo (${res.previousDeviceLabel || 'previo'}). Tu sesión quedó registrada en bitácora.`
         );
       }
     });
-    return () => { active = false; };
+
+    const verifyLock = async () => {
+      if (!active || !sessionTokenRef.current) return;
+      const check = await storageService.verifyActiveSessionLock(user.id, sessionTokenRef.current);
+      if (active && !check.valid) {
+        setRevokedByOtherDevice(check.holderLabel || 'otro dispositivo');
+      }
+    };
+
+    const interval = setInterval(() => {
+      void verifyLock();
+    }, 25000);
+    const onFocusCheck = () => {
+      if (document.visibilityState === 'visible') void verifyLock();
+    };
+    window.addEventListener('focus', onFocusCheck);
+    document.addEventListener('visibilitychange', onFocusCheck);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocusCheck);
+      document.removeEventListener('visibilitychange', onFocusCheck);
+      try { bc?.close(); } catch {}
+    };
   }, [user?.id, user?.role, workout?.id]);
 
   // Protección anticaptura: bloqueo de atajos (PrintScreen, Ctrl/Cmd+P/S/U/C, Cmd+Shift+3/4/5, F12) y escudo al salir de la app/pestaña
@@ -327,11 +438,12 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     return progress.workoutLogs.reduce((acc, l) => acc + (Number(l.weight || 0) * Number(l.reps || 0)), 0);
   }, [progress.workoutLogs]);
 
-  // REST TIMER STATE
+  // REST TIMER STATE (con reloj real endAt para resistir suspensión de pantalla junto a máquina)
   const [restTimer, setRestTimer] = useState<{
     active: boolean;
     secondsLeft: number;
     totalSeconds: number;
+    endAt: number;
     exerciseName: string;
   } | null>(null);
 
@@ -372,28 +484,33 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     return () => clearInterval(t);
   }, []);
 
-  // AUTOMATIC REST TIMER EFFECT WITH ACOUSTIC BEEPS (440Hz and 880Hz)
+  // AUTOMATIC REST TIMER EFFECT WITH ACOUSTIC BEEPS (440Hz and 880Hz) Y PRECISIÓN POR HORA REAL
   useEffect(() => {
     if (!restTimer || !restTimer.active) return;
 
-    const timer = setInterval(() => {
+    const tick = () => {
       setRestTimer(prev => {
         if (!prev) return null;
-        const nextSec = prev.secondsLeft - 1;
+        const nextSec = Math.max(0, Math.ceil((prev.endAt - Date.now()) / 1000));
 
-        // Acoustic countdown cues
-        if (nextSec === 3 || nextSec === 2 || nextSec === 1) {
+        if (nextSec !== prev.secondsLeft && (nextSec === 3 || nextSec === 2 || nextSec === 1)) {
           soundService.beepCountdown(); // 440 Hz
         } else if (nextSec <= 0) {
           soundService.beepGo(); // 880 Hz finish gong
           return null;
         }
 
-        return { ...prev, secondsLeft: nextSec };
+        return nextSec === prev.secondsLeft ? prev : { ...prev, secondsLeft: nextSec };
       });
-    }, 1000);
+    };
 
-    return () => clearInterval(timer);
+    const timer = setInterval(tick, 500);
+    document.addEventListener('visibilitychange', tick);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [restTimer?.active]);
 
   // DEDICATED INTERVAL CLOCK EFFECT (TABATA 20/10 & EMOM)
@@ -540,6 +657,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             active: true,
             secondsLeft: restTime,
             totalSeconds: restTime,
+            endAt: Date.now() + restTime * 1000,
             exerciseName: ex.name
           });
         }
@@ -711,6 +829,64 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     setTimeout(() => setSecurityNotice(prev => (prev && prev.includes(reason) ? null : prev)), 4500);
   };
 
+  if (blockedByOtherDevice || revokedByOtherDevice) {
+    const otherLabel = revokedByOtherDevice || blockedByOtherDevice || 'otro dispositivo';
+    const isRevoked = !!revokedByOtherDevice;
+    return (
+      <div className="min-h-screen bg-[#050507] text-white flex items-center justify-center p-6 select-none">
+        <div className="max-w-md w-full bg-[#0F0F11] border border-amber-500/40 rounded-[32px] p-8 text-center space-y-5 shadow-2xl">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-3xl">
+            🛡️
+          </div>
+          <div className="space-y-2">
+            <p className="text-[10px] font-black uppercase tracking-[0.25em] text-amber-400">
+              {isRevoked ? 'Sesión Transferida' : 'Sesión Activa en Otro Equipo'}
+            </p>
+            <h2 className="text-2xl font-black uppercase italic text-white">
+              {isRevoked
+                ? `Se abrió tu rutina en ${otherLabel}`
+                : `Rutina en uso en ${otherLabel}`}
+            </h2>
+            <p className="text-xs text-white/70 leading-relaxed">
+              {isRevoked
+                ? 'Esta pantalla se bloqueó automáticamente para proteger la metodología de Lic. Jorge González y evitar visualizaciones simultáneas en dos dispositivos.'
+                : 'No es posible ver ni entrenar la misma rutina en dos dispositivos al mismo tiempo. Cierra el otro equipo o transfiere la sesión aquí (el otro dispositivo quedará bloqueado de inmediato).'}
+            </p>
+          </div>
+          <div className="space-y-2.5 pt-2">
+            {!isRevoked && (
+              <button
+                type="button"
+                disabled={isClaimingLock}
+                onClick={async () => {
+                  if (!user || isClaimingLock) return;
+                  setIsClaimingLock(true);
+                  const res = await storageService.recordSessionOpen(user, workout, { forceClaim: true });
+                  sessionTokenRef.current = res.sessionToken;
+                  setBlockedByOtherDevice(null);
+                  setIsClaimingLock(false);
+                  setSecurityNotice(`🔒 Sesión transferida a este equipo (se bloqueó ${otherLabel}).`);
+                }}
+                className="w-full py-4 rounded-2xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-black uppercase tracking-wider text-white shadow-lg transition-all"
+              >
+                {isClaimingLock ? 'Transfiriendo...' : 'Transferir Aquí y Bloquear el Otro'}
+              </button>
+            )}
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                className="w-full py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-black uppercase tracking-wider text-white transition-all"
+              >
+                ← Regresar al Inicio
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div 
       className="min-h-screen bg-[#050507] text-white pb-40 relative overflow-hidden select-none [-webkit-touch-callout:none]"
@@ -780,8 +956,16 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             {onExit && (
               <button
                 type="button"
-                onClick={() => progress.workoutLogs.length > 0 ? setConfirmExit(true) : onExit()}
-                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-white/80 shrink-0"
+                disabled={touchLock}
+                onClick={() => {
+                  if (progress.workoutLogs.length > 0) {
+                    setConfirmExit(true);
+                  } else {
+                    if (user?.id) void storageService.releaseSessionLock(user.id, sessionTokenRef.current);
+                    onExit();
+                  }
+                }}
+                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 text-xs font-bold text-white/80 shrink-0"
               >
                 ← Regresar
               </button>
@@ -841,20 +1025,42 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             </button>
 
             <button 
+              type="button"
+              disabled={touchLock}
               onClick={handleCompleteRequest} 
-              className="px-4 py-2 bg-red-600 hover:bg-red-500 active:scale-95 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg transition-all shrink-0"
+              className="px-4 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-40 active:scale-95 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg transition-all shrink-0"
             >
               Finalizar
             </button>
           </div>
         </div>
 
-        {/* BARRA DE NAVEGACIÓN RÁPIDA ENTRE EJERCICIOS (ENFOQUE 1 A 1 SIN SCROLL INFINITO) */}
+        {/* BARRA DE NAVEGACIÓN RÁPIDA ENTRE EJERCICIOS + SEGURO TÁCTIL PARA GIMNASIO */}
         <div className="max-w-4xl mx-auto px-3 md:px-8 pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
           <button
             type="button"
-            onClick={() => setFocusMode(f => !f)}
+            onClick={() => {
+              if (touchLock) {
+                handleTouchLockUnlockTap();
+              } else {
+                setTouchLock(true);
+                setUnlockHint(false);
+              }
+            }}
             className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap shrink-0 border transition-all ${
+              touchLock
+                ? 'bg-amber-500 text-black border-amber-400 shadow-lg animate-pulse'
+                : 'bg-white/5 text-white/75 border-white/15 hover:bg-white/15'
+            }`}
+            title={touchLock ? 'Toca 2 veces para desbloquear pantalla' : 'Bloquear pantalla para dejar el cel junto a la máquina sin clics accidentales'}
+          >
+            {touchLock ? (unlockHint ? '🔓 Toca otra vez...' : '🔒 Seguro Activo (2x)') : '🔓 Seguro Máquina'}
+          </button>
+          <button
+            type="button"
+            disabled={touchLock}
+            onClick={() => setFocusMode(f => !f)}
+            className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap shrink-0 border transition-all disabled:opacity-40 ${
               focusMode
                 ? 'bg-cyan-500/20 text-cyan-200 border-cyan-500/40'
                 : 'bg-white/10 text-white border-white/20'
@@ -867,13 +1073,14 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             const exRows = generateTrackingRows(ex);
             const doneCount = progress.workoutLogs.filter(l => exRows.some(r => r.exerciseId === l.exerciseId && r.globalIndex === l.setIndex)).length;
             const isComplete = doneCount >= exRows.length && exRows.length > 0;
-            const isCurrent = expandedIdx === idx;
+            const isCurrent = activeIdx === idx;
             return (
               <button
                 key={`${ex.exerciseId}-${idx}`}
                 type="button"
+                disabled={touchLock}
                 onClick={() => goToExercise(idx)}
-                className={`px-3.5 py-2 rounded-xl text-[11px] font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+                className={`px-3.5 py-2 rounded-xl text-[11px] font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 disabled:opacity-50 ${
                   isCurrent
                     ? 'bg-red-600 text-white shadow-md'
                     : isComplete
@@ -888,6 +1095,21 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
           })}
         </div>
 
+        {touchLock && (
+          <div className="bg-amber-500/15 border-t border-amber-500/40 px-4 py-2 flex items-center justify-between gap-2 max-w-4xl mx-auto">
+            <span className="text-[11px] font-bold text-amber-200">
+              🔒 Seguro táctil activo: puedes dejar el cel junto a la máquina sin perder tu ejercicio ni cambiar de serie.
+            </span>
+            <button
+              type="button"
+              onClick={handleTouchLockUnlockTap}
+              className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-[10px] font-black uppercase tracking-wider shrink-0"
+            >
+              {unlockHint ? 'Toca otra vez ✓' : 'Desbloquear (2x)'}
+            </button>
+          </div>
+        )}
+
         {confirmExit && onExit && (
           <div className="bg-[#121216] border-t border-amber-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3 max-w-4xl mx-auto">
             <span className="text-xs font-bold text-amber-100">
@@ -900,7 +1122,14 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
               <button type="button" onClick={() => { setConfirmExit(false); setShowFeedback(true); }} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">
                 Finalizar ✓
               </button>
-              <button type="button" onClick={onExit} className="px-3 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-600 text-xs font-bold text-white">
+              <button
+                type="button"
+                onClick={() => {
+                  if (user?.id) void storageService.releaseSessionLock(user.id, sessionTokenRef.current);
+                  onExit();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-600 text-xs font-bold text-white"
+              >
                 Salir sin cerrar
               </button>
             </div>
@@ -933,8 +1162,11 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             >
               {/* HEADER EXERCISE ROW */}
               <div 
-                onClick={() => goToExercise(isExpanded ? null : i)} 
-                className="p-6 flex justify-between items-center cursor-pointer"
+                onClick={() => {
+                  if (touchLock || focusMode) return;
+                  goToExercise(isExpanded ? null : i);
+                }} 
+                className={`p-6 flex justify-between items-center ${focusMode ? '' : 'cursor-pointer'}`}
               >
                 <div className="flex items-center gap-4">
                   <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-xs font-black transition-colors ${
@@ -1107,6 +1339,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                 type="number" 
                                 inputMode="decimal"
                                 step="any"
+                                disabled={touchLock}
                                 placeholder={(() => {
                                   const refKg = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
                                   if (!refKg) return '0';
@@ -1114,7 +1347,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                     ? `${Math.round(refKg * 2.20462 * 10) / 10}`
                                     : `${refKg}`;
                                 })()} 
-                                className={`w-full bg-white/[0.04] rounded-xl px-2.5 py-2 text-base font-black text-white outline-none border border-white/10 focus:border-red-500 transition-colors ${
+                                className={`w-full bg-white/[0.04] rounded-xl px-2.5 py-2 text-base font-black text-white outline-none border border-white/10 focus:border-red-500 transition-colors disabled:opacity-75 ${
                                   rowGhost ? 'placeholder-white/45' : 'placeholder-white/20'
                                 }`} 
                                 value={(() => {
@@ -1129,8 +1362,9 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                               <input 
                                 type="number" 
                                 inputMode="numeric"
+                                disabled={touchLock}
                                 placeholder={rowGhost && rowGhost.reps > 0 ? `${rowGhost.reps}` : row.targetReps} 
-                                className={`w-full bg-white/[0.04] rounded-xl px-2 py-2 text-base font-black text-white outline-none border border-white/10 text-center focus:border-red-500 transition-colors ${
+                                className={`w-full bg-white/[0.04] rounded-xl px-2 py-2 text-base font-black text-white outline-none border border-white/10 text-center focus:border-red-500 transition-colors disabled:opacity-75 ${
                                   rowGhost ? 'placeholder-white/45' : 'placeholder-white/20'
                                 }`} 
                                 value={progress.performanceData[row.exerciseId]?.reps[row.globalIndex] || ''} 
@@ -1141,8 +1375,9 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
 
                           <button 
                             type="button"
+                            disabled={touchLock}
                             onClick={() => handleLog(ex, row)} 
-                            className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 transition-all ${
+                            className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 transition-all disabled:opacity-45 ${
                               log ? 'bg-green-600 shadow-[0_0_15px_rgba(34,197,94,0.4)] scale-95' : 'bg-white/10 hover:bg-white/20 active:scale-90'
                             }`}
                           >
@@ -1309,7 +1544,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                   <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
                     <button
                       type="button"
-                      disabled={i === 0}
+                      disabled={touchLock || i === 0}
                       onClick={() => goToExercise(i - 1)}
                       className="px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-xs font-black uppercase tracking-wider text-white transition-all"
                     >
@@ -1321,16 +1556,18 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                     {i < workout.exercises.length - 1 ? (
                       <button
                         type="button"
+                        disabled={touchLock}
                         onClick={() => goToExercise(i + 1)}
-                        className="px-4 py-3 rounded-xl bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/30 text-xs font-black uppercase tracking-wider transition-all"
+                        className="px-4 py-3 rounded-xl bg-red-600/20 hover:bg-red-600 disabled:opacity-30 text-red-300 hover:text-white border border-red-500/30 text-xs font-black uppercase tracking-wider transition-all"
                       >
                         Siguiente →
                       </button>
                     ) : (
                       <button
                         type="button"
+                        disabled={touchLock}
                         onClick={handleCompleteRequest}
-                        className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider transition-all"
+                        className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white text-xs font-black uppercase tracking-wider transition-all"
                       >
                         Terminar ✓
                       </button>
@@ -1353,46 +1590,58 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
         </div>
       </div>
 
-      {/* BARRA INFERIOR FIJA DE NAVEGACIÓN ENTRE EJERCICIOS (SIEMPRE ACCESIBLE) */}
+      {/* BARRA INFERIOR FIJA DE NAVEGACIÓN ENTRE EJERCICIOS (PROTEGIDA CON SEGURO TÁCTIL) */}
       {workout.exercises.length > 0 && (
         <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#0A0A0D]/95 backdrop-blur-xl border-t border-white/10 px-3 py-2.5">
           <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={activeIdx <= 0}
-              onClick={() => goToExercise(Math.max(0, activeIdx - 1))}
-              className="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-xs font-black uppercase tracking-wider text-white transition-all shrink-0"
-            >
-              ← Anterior
-            </button>
-
-            <button
-              type="button"
-              onClick={() => goToExercise(activeIdx)}
-              className="px-3 py-2 rounded-xl bg-black/60 border border-white/10 text-center min-w-0 flex-1"
-            >
-              <span className="text-[10px] font-black uppercase text-cyan-400 block truncate">
-                Ej. {activeIdx + 1}/{workout.exercises.length} · {workout.exercises[activeIdx]?.name}
-              </span>
-              <span className="text-[9px] text-white/50">Toca Anterior para corregir series previas</span>
-            </button>
-
-            {activeIdx < workout.exercises.length - 1 ? (
+            {touchLock ? (
               <button
                 type="button"
-                onClick={() => goToExercise(activeIdx + 1)}
-                className="px-4 py-3 rounded-2xl bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider transition-all shrink-0 shadow-lg"
+                onClick={handleTouchLockUnlockTap}
+                className="w-full py-3 rounded-2xl bg-amber-500/20 border border-amber-500/50 text-amber-200 text-xs font-black uppercase tracking-wider transition-all"
               >
-                Siguiente →
+                🔒 Controles Bloqueados (Junto a Máquina) · {unlockHint ? 'Toca otra vez para desbloquear ✓' : 'Toca 2x aquí para desbloquear'}
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={handleCompleteRequest}
-                className="px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider transition-all shrink-0 shadow-lg"
-              >
-                Ok · Finalizar ✓
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={activeIdx <= 0}
+                  onClick={() => goToExercise(Math.max(0, activeIdx - 1))}
+                  className="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-xs font-black uppercase tracking-wider text-white transition-all shrink-0"
+                >
+                  ← Anterior
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => goToExercise(activeIdx)}
+                  className="px-3 py-2 rounded-xl bg-black/60 border border-white/10 text-center min-w-0 flex-1"
+                >
+                  <span className="text-[10px] font-black uppercase text-cyan-400 block truncate">
+                    Ej. {activeIdx + 1}/{workout.exercises.length} · {workout.exercises[activeIdx]?.name}
+                  </span>
+                  <span className="text-[9px] text-white/50">Toca Anterior para corregir series previas</span>
+                </button>
+
+                {activeIdx < workout.exercises.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => goToExercise(activeIdx + 1)}
+                    className="px-4 py-3 rounded-2xl bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider transition-all shrink-0 shadow-lg"
+                  >
+                    Siguiente →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCompleteRequest}
+                    className="px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider transition-all shrink-0 shadow-lg"
+                  >
+                    Ok · Finalizar ✓
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1429,13 +1678,17 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
 
             <div className="flex items-center gap-2">
               <button 
-                onClick={() => setRestTimer(p => p ? { ...p, secondsLeft: p.secondsLeft + 30, totalSeconds: p.totalSeconds + 30 } : null)}
+                onClick={() => setRestTimer(p => p ? { ...p, secondsLeft: p.secondsLeft + 30, totalSeconds: p.totalSeconds + 30, endAt: p.endAt + 30000 } : null)}
                 className="px-2.5 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-[8px] font-black uppercase text-white/80"
               >
                 +30s
               </button>
               <button 
-                onClick={() => setRestTimer(p => p ? { ...p, secondsLeft: Math.max(1, p.secondsLeft - 15) } : null)}
+                onClick={() => setRestTimer(p => {
+                  if (!p) return null;
+                  const nextEnd = Math.max(Date.now() + 1000, p.endAt - 15000);
+                  return { ...p, endAt: nextEnd, secondsLeft: Math.max(1, Math.ceil((nextEnd - Date.now()) / 1000)) };
+                })}
                 className="px-2.5 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-[8px] font-black uppercase text-white/80"
               >
                 -15s

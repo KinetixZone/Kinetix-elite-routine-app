@@ -20,6 +20,8 @@ export const WorkoutManager: React.FC = () => {
   const [selectedAthleteIds, setSelectedAthleteIds] = useState<string[]>([]);
   const [exerciseCount, setExerciseCount] = useState<number>(0);
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'general' | 'travel' | 'personalizado'>('all');
+  const [tagFilter, setTagFilter] = useState<'all' | 'fuerza' | 'potencia' | 'hipertrofia' | 'metabolico' | 'movilidad'>('all');
+  const [durationFilter, setDurationFilter] = useState<'all' | 'short' | 'medium' | 'long'>('all');
   const [tplSearch, setTplSearch] = useState('');
   const [tplPage, setTplPage] = useState(1);
   const TPL_PAGE_SIZE = 15;
@@ -44,7 +46,88 @@ export const WorkoutManager: React.FC = () => {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { refreshData(); }, []);
-  useEffect(() => { setTplPage(1); }, [tplSearch, categoryFilter]);
+  useEffect(() => { setTplPage(1); }, [tplSearch, categoryFilter, tagFilter, durationFilter]);
+
+  const TAG_OPTIONS = [
+    { id: 'fuerza', label: '💪 Fuerza', badgeClass: 'bg-red-500/15 border-red-500/35 text-red-300' },
+    { id: 'potencia', label: '⚡ Potencia', badgeClass: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
+    { id: 'hipertrofia', label: '🧱 Hipertrofia', badgeClass: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' },
+    { id: 'metabolico', label: '🔥 Metabólico', badgeClass: 'bg-orange-500/15 border-orange-500/35 text-orange-300' },
+    { id: 'movilidad', label: '🧘 Movilidad', badgeClass: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' }
+  ] as const;
+
+  const normalizeTxt = (val?: string) =>
+    (val || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  const estimateTemplateDuration = (tpl: Workout): number => {
+    const explicit = tpl.estimatedDurationMin ?? tpl.exercises?.[0]?._tplDuration;
+    if (explicit && explicit > 0) return Math.round(explicit);
+    const exs = tpl.exercises || [];
+    if (exs.length === 0) return 0;
+    let totalMin = 4; // calentamiento / transición inicial
+    for (const ex of exs) {
+      if (ex.method === 'tabata') {
+        const rounds = ex.tabataConfig?.rounds || 8;
+        const work = ex.tabataConfig?.workTimeSec || 20;
+        const rest = ex.tabataConfig?.restTimeSec || 10;
+        totalMin += (rounds * (work + rest)) / 60 + 2;
+      } else if (ex.method === 'emom') {
+        totalMin += (ex.emomConfig?.durationMin || 10) + 2;
+      } else {
+        const sets = ex.targetSets || 3;
+        const restSec = ex.targetRest ?? 90;
+        const isSuperset = ex.method === 'biserie' || ex.method === 'triserie' || ex.method === 'giant_set';
+        const chainFactor = isSuperset ? 1.45 : 1;
+        totalMin += sets * (0.75 * chainFactor + restSec / 60) + 1.5;
+      }
+    }
+    return Math.max(15, Math.round(totalMin / 5) * 5);
+  };
+
+  const getTemplateTags = (tpl: Workout): string[] => {
+    const explicit = tpl.tags?.length
+      ? tpl.tags
+      : tpl.exercises?.[0]?._tplTags?.length
+      ? tpl.exercises[0]._tplTags
+      : null;
+    if (explicit && explicit.length > 0) return explicit;
+
+    const detected = new Set<string>();
+    const titleBlob = normalizeTxt(`${tpl.name} ${tpl.publicTitle || ''}`);
+    const exs = tpl.exercises || [];
+
+    if (/fuerza|max|5x5|powerlifting|ahap|top set|pesado|basico/.test(titleBlob)) detected.add('fuerza');
+    if (/potencia|explosiv|halterofilia|clean|snatch|jerk|pliometr|salto|velocidad/.test(titleBlob)) detected.add('potencia');
+    if (/hipertrofia|volumen|torso|pierna|upper|lower|push|pull|empuje|traccion|brazo|full body|estetica/.test(titleBlob)) detected.add('hipertrofia');
+    if (/metabol|hiit|tabata|emom|cardio|circuito|quema|viaje|vacaciones/.test(titleBlob) || tpl.category === 'travel') detected.add('metabolico');
+    if (/movilidad|flexibilidad|estiramiento|recovery|activacion|yoga|descarga/.test(titleBlob)) detected.add('movilidad');
+
+    for (const ex of exs) {
+      const exBlob = normalizeTxt(ex.name);
+      const libMatch = libraryExercises.find(le => le.id === ex.exerciseId);
+      const groupBlob = normalizeTxt(libMatch?.muscleGroup);
+      const repsNum = parseInt(String(ex.targetReps || '').replace(/[^0-9]/g, ''), 10);
+
+      if (ex.method === 'ahap' || ex.method === 'topset_backoff' || ex.method === 'clusters' || ex.setType === 'top_set' || (repsNum > 0 && repsNum <= 6)) {
+        detected.add('fuerza');
+      }
+      if (ex.exerciseId?.startsWith('hal-') || /clean|snatch|jerk|push press|thruster|swing|salto|box jump|med ball|explosiv/.test(exBlob)) {
+        detected.add('potencia');
+      }
+      if (ex.method === 'dropset' || ex.method === 'biserie' || ex.method === 'triserie' || ex.method === 'giant_set' || ex.method === 'restpause' || (repsNum >= 8 && repsNum <= 15)) {
+        detected.add('hipertrofia');
+      }
+      if (ex.method === 'tabata' || ex.method === 'emom' || ex.exerciseId?.startsWith('fn-') || /burpee|battle rope|cardio|metabolic|sprint/.test(`${exBlob} ${groupBlob}`)) {
+        detected.add('metabolico');
+      }
+      if (ex.exerciseId?.startsWith('flx-') || /movilidad|flexibilidad|estiramiento|cat-cow|pigeon|world greatest|cossack/.test(`${exBlob} ${groupBlob}`)) {
+        detected.add('movilidad');
+      }
+    }
+
+    if (detected.size === 0 && exs.length > 0) detected.add('hipertrofia');
+    return Array.from(detected);
+  };
 
   const refreshData = async () => {
     const [all, cloudAthletes, syncedExercises] = await Promise.all([
@@ -125,13 +208,29 @@ export const WorkoutManager: React.FC = () => {
       setTimeout(() => setErrorMsg(null), 3500);
       return;
     }
+    const prepared: Workout = JSON.parse(JSON.stringify(editingTemplate));
+    if (Array.isArray(prepared.exercises) && prepared.exercises.length > 0) {
+      prepared.exercises = prepared.exercises.map((ex, idx) => {
+        if (idx === 0) {
+          return {
+            ...ex,
+            _tplTags: prepared.tags && prepared.tags.length > 0 ? prepared.tags : undefined,
+            _tplDuration: prepared.estimatedDurationMin && prepared.estimatedDurationMin > 0 ? prepared.estimatedDurationMin : undefined
+          };
+        }
+        const copy = { ...ex };
+        delete copy._tplTags;
+        delete copy._tplDuration;
+        return copy;
+      });
+    }
     pushListUndo(templates);
-    await storageService.saveTemplate(editingTemplate);
+    await storageService.saveTemplate(prepared);
     await refreshData();
     setView('list');
     setEditingTemplate(null);
     setEditorUndoStack([]);
-    notify(`✅ Rutina "${editingTemplate.name}" guardada y sincronizada.`);
+    notify(`✅ Rutina "${prepared.name}" guardada y sincronizada.`);
   };
 
   const handleDeleteTemplate = async (id: string, name: string) => {
@@ -478,14 +577,96 @@ export const WorkoutManager: React.FC = () => {
               </div>
             </div>
 
+            {/* FILTROS POR ETIQUETAS Y DURACIÓN ESTIMADA */}
+            <div className="bg-[#0F0F11] border border-white/10 rounded-2xl p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40 mr-1">Etiqueta:</span>
+                  <button
+                    type="button"
+                    onClick={() => setTagFilter('all')}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                      tagFilter === 'all' ? 'bg-white text-black' : 'bg-white/5 text-white/60 hover:text-white'
+                    }`}
+                  >
+                    Todas
+                  </button>
+                  {TAG_OPTIONS.map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTagFilter(tagFilter === t.id ? 'all' : t.id)}
+                      className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all ${
+                        tagFilter === t.id
+                          ? 'bg-red-600 text-white border-red-500 shadow-md'
+                          : 'bg-white/5 text-white/65 border-white/10 hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40 mr-1">Duración:</span>
+                  {[
+                    { id: 'all', label: '⏱ Todas' },
+                    { id: 'short', label: '≤ 35m' },
+                    { id: 'medium', label: '36–55m' },
+                    { id: 'long', label: '+55m' }
+                  ].map(d => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDurationFilter(d.id as any)}
+                      className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all ${
+                        durationFilter === d.id
+                          ? 'bg-cyan-500 text-black border-cyan-400'
+                          : 'bg-white/5 text-white/65 border-white/10 hover:text-white'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(tplSearch.trim() || categoryFilter !== 'all' || tagFilter !== 'all' || durationFilter !== 'all') && (
+                <div className="flex items-center justify-between pt-2 border-t border-white/10 text-[10px]">
+                  <span className="text-white/50 font-semibold">Filtros activos aplicados en biblioteca maestra</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTplSearch('');
+                      setCategoryFilter('all');
+                      setTagFilter('all');
+                      setDurationFilter('all');
+                    }}
+                    className="text-cyan-400 hover:text-white font-black uppercase tracking-wider"
+                  >
+                    ✕ Limpiar filtros
+                  </button>
+                </div>
+              )}
+            </div>
+
             {(() => {
               const filteredTemplates = templates.filter(tpl => {
-                const q = tplSearch.trim().toLowerCase();
-                if (q && !tpl.name.toLowerCase().includes(q) && !(tpl.publicTitle || '').toLowerCase().includes(q)) return false;
-                if (categoryFilter === 'all') return true;
-                if (categoryFilter === 'travel') return tpl.category === 'travel' || tpl.name.toLowerCase().includes('viaje') || tpl.name.toLowerCase().includes('vacaciones');
-                if (categoryFilter === 'personalizado') return tpl.category === 'personalizado' || tpl.name.toLowerCase().includes('personalizado');
-                return tpl.category === categoryFilter;
+                const q = normalizeTxt(tplSearch.trim());
+                const tplTags = getTemplateTags(tpl);
+                const estMin = estimateTemplateDuration(tpl);
+                if (q) {
+                  const hay = normalizeTxt(`${tpl.name} ${tpl.publicTitle || ''} ${tplTags.join(' ')}`);
+                  if (!hay.includes(q)) return false;
+                }
+                if (categoryFilter === 'travel' && !(tpl.category === 'travel' || normalizeTxt(tpl.name).includes('viaje') || normalizeTxt(tpl.name).includes('vacaciones'))) return false;
+                if (categoryFilter === 'personalizado' && !(tpl.category === 'personalizado' || normalizeTxt(tpl.name).includes('personalizado'))) return false;
+                if (categoryFilter === 'general' && tpl.category !== 'general') return false;
+                if (tagFilter !== 'all' && !tplTags.includes(tagFilter)) return false;
+                if (durationFilter === 'short' && estMin > 35) return false;
+                if (durationFilter === 'medium' && (estMin < 36 || estMin > 55)) return false;
+                if (durationFilter === 'long' && estMin <= 55) return false;
+                return true;
               });
               const totalTplPages = Math.max(1, Math.ceil(filteredTemplates.length / TPL_PAGE_SIZE));
               const safeTplPage = Math.min(tplPage, totalTplPages);
@@ -501,15 +682,22 @@ export const WorkoutManager: React.FC = () => {
                         (!!block?.exerciseId && !libIdSet.has(block.exerciseId) && !storageService.resolveExerciseId(block.exerciseId, block.name, libraryExercises)) ||
                         (!!block?.pair?.exerciseId && !libIdSet.has(block.pair.exerciseId) && !storageService.resolveExerciseId(block.pair.exerciseId, block.pair.name, libraryExercises))
                       );
+                      const tplTags = getTemplateTags(tpl);
+                      const estMin = estimateTemplateDuration(tpl);
+                      const totalSets = (tpl.exercises || []).reduce((acc, ex) => acc + (ex.targetSets || 3), 0);
                       return (
                       <div key={tpl.id} className="group flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-[#0F0F11] border border-white/10 hover:border-white/25 p-5 md:p-6 rounded-3xl transition-all">
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                               <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-white/40">
                                  <span className={tpl.category === 'travel' ? 'text-cyan-400' : tpl.category === 'personalizado' ? 'text-amber-400' : 'text-red-400'}>
                                    {tpl.category === 'travel' ? '🏖️ Vacaciones' : tpl.category === 'personalizado' ? '⭐ Jorge 1-on-1' : 'Kinetix Master'}
                                  </span>
                                  <span>·</span>
                                  <span>{tpl.exercises?.length || 0} Ejercicios</span>
+                                 <span>·</span>
+                                 <span className="text-white/60">{totalSets} series</span>
+                                 <span>·</span>
+                                 <span className="text-cyan-300 font-black">⏱ ~{estMin} min</span>
                                  {hasUnavailable && (
                                    <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[9px] font-black">
                                      ⚠️ Reasignar ejercicio no disponible
@@ -517,9 +705,20 @@ export const WorkoutManager: React.FC = () => {
                                  )}
                               </div>
                               <h3 className="text-xl font-black uppercase italic tracking-tight text-white">{tpl.name}</h3>
-                              {tpl.publicTitle && tpl.publicTitle !== tpl.name && (
-                                <p className="text-[10px] text-white/35">Vista Atleta: {tpl.publicTitle}</p>
-                              )}
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {tplTags.map(tagId => {
+                                  const meta = TAG_OPTIONS.find(o => o.id === tagId);
+                                  if (!meta) return null;
+                                  return (
+                                    <span key={tagId} className={`px-2 py-0.5 rounded-lg border text-[9px] font-black uppercase tracking-wider ${meta.badgeClass}`}>
+                                      {meta.label}
+                                    </span>
+                                  );
+                                })}
+                                {tpl.publicTitle && tpl.publicTitle !== tpl.name && (
+                                  <span className="text-[10px] text-white/35 ml-1">Vista Atleta: {tpl.publicTitle}</span>
+                                )}
+                              </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
                               {confirmDeleteId === tpl.id ? (
@@ -688,6 +887,59 @@ export const WorkoutManager: React.FC = () => {
                               <option value="travel">🏖️ Vacaciones / Viaje</option>
                             </select>
                         </div>
+                    </div>
+                    {/* ETIQUETAS & DURACIÓN ESTIMADA EN EL EDITOR */}
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-2 border-t border-white/10 items-center">
+                      <div className="md:col-span-8 space-y-1.5">
+                        <label className="text-[9px] font-black uppercase text-white/40 tracking-widest block">
+                          Etiquetas de Clasificación (Opcional · si se omite se detecta automático)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {TAG_OPTIONS.map(opt => {
+                            const activeTags = editingTemplate.tags ?? editingTemplate.exercises?.[0]?._tplTags ?? [];
+                            const isSelected = activeTags.includes(opt.id);
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  const nextTags = isSelected
+                                    ? activeTags.filter(t => t !== opt.id)
+                                    : [...activeTags, opt.id];
+                                  updateEditingWithUndo({ ...editingTemplate, tags: nextTags });
+                                }}
+                                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase border transition-all ${
+                                  isSelected
+                                    ? 'bg-red-600 text-white border-red-500'
+                                    : 'bg-black text-white/55 border-white/15 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="md:col-span-4 space-y-1.5">
+                        <label className="text-[9px] font-black uppercase text-white/40 tracking-widest block">
+                          Duración Estimada (min · Auto: ~{estimateTemplateDuration(editingTemplate)}m)
+                        </label>
+                        <input
+                          type="number"
+                          min={5}
+                          max={180}
+                          placeholder={`${estimateTemplateDuration(editingTemplate)}`}
+                          value={editingTemplate.estimatedDurationMin ?? editingTemplate.exercises?.[0]?._tplDuration ?? ''}
+                          onChange={e => {
+                            const val = parseInt(e.target.value, 10);
+                            updateEditingWithUndo({
+                              ...editingTemplate,
+                              estimatedDurationMin: !isNaN(val) && val > 0 ? val : undefined
+                            });
+                          }}
+                          className="w-full bg-black border border-white/10 rounded-xl px-4 py-3 text-sm font-bold text-white outline-none focus:border-cyan-500"
+                        />
+                      </div>
                     </div>
                </div>
 

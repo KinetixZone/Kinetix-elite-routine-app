@@ -161,6 +161,8 @@ export interface AthleteSecurityAudit {
   athleteName: string;
   activeDeviceId: string;
   activeDeviceLabel: string;
+  activeSessionToken?: string;
+  activeLockAt?: string;
   lastOpenedAt: string;
   lastWorkoutId: string;
   lastWorkoutName: string;
@@ -3237,10 +3239,30 @@ class StorageService {
     return local;
   }
 
+  private createSessionToken(): string {
+    return `tok-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  hasActiveLockOnOtherDevice(audit: AthleteSecurityAudit | null | undefined): boolean {
+    if (!audit || !audit.activeSessionToken || !audit.activeDeviceId) return false;
+    const myDeviceId = this.getOrCreateDeviceId();
+    if (audit.activeDeviceId === myDeviceId) return false;
+    if (audit.lastSessionCompleted) return false;
+    const lockTimeMs = audit.activeLockAt ? new Date(audit.activeLockAt).getTime() : new Date(audit.lastOpenedAt || 0).getTime();
+    return lockTimeMs > 0 && Date.now() - lockTimeMs < 90 * 60000;
+  }
+
   async recordSessionOpen(
     user: User,
-    workout: Workout
-  ): Promise<{ multiDeviceDetected: boolean; previousDeviceLabel?: string; audit: AthleteSecurityAudit }> {
+    workout: Workout,
+    options?: { forceClaim?: boolean }
+  ): Promise<{
+    multiDeviceDetected: boolean;
+    blockedByActiveSession: boolean;
+    previousDeviceLabel?: string;
+    sessionToken: string;
+    audit: AthleteSecurityAudit;
+  }> {
     const nowIso = new Date().toISOString();
     const todayStr = this.getServerTodayIsoSync();
     const deviceId = this.getOrCreateDeviceId();
@@ -3262,20 +3284,34 @@ class StorageService {
     const prevLastOpenMs = prev?.lastOpenedAt ? new Date(prev.lastOpenedAt).getTime() : 0;
     const within12h = prevLastOpenMs > 0 && Date.now() - prevLastOpenMs < 12 * 3600000;
     const activeOpenToday = recentOpens.some(o => o.dateIso === todayStr && !o.completed);
+    const otherDeviceHoldingLiveLock = user.role === 'client' && this.hasActiveLockOnOtherDevice(prev);
     const multiDeviceDetected =
       user.role === 'client' &&
       !!prev?.activeDeviceId &&
       prev.activeDeviceId !== deviceId &&
-      (within12h || activeOpenToday);
+      (within12h || activeOpenToday || otherDeviceHoldingLiveLock);
 
     const previousDeviceLabel = prev?.activeDeviceLabel;
+
+    // Bloqueo estricto simultáneo: si otro dispositivo tiene la rutina abierta activamente, no permite verla a la vez sin transferir/revocar primero al otro equipo
+    if (otherDeviceHoldingLiveLock && !options?.forceClaim && prev) {
+      return {
+        multiDeviceDetected: true,
+        blockedByActiveSession: true,
+        previousDeviceLabel,
+        sessionToken: '',
+        audit: prev
+      };
+    }
 
     if (multiDeviceDetected) {
       const lastMultiMs = recentAlerts.find(a => a.type === 'multi_device')?.at
         ? new Date(recentAlerts.find(a => a.type === 'multi_device')!.at).getTime()
         : 0;
-      if (Date.now() - lastMultiMs > 10 * 60000) {
-        const msg = `Acceso desde ${deviceLabel} mientras había sesión reciente en ${previousDeviceLabel || 'otro dispositivo'} (${workoutName}).`;
+      if (options?.forceClaim || Date.now() - lastMultiMs > 10 * 60000) {
+        const msg = options?.forceClaim
+          ? `Sesión transferida a ${deviceLabel} (bloqueando sesión simultánea en ${previousDeviceLabel || 'otro dispositivo'}) en ${workoutName}.`
+          : `Acceso desde ${deviceLabel} mientras había sesión reciente en ${previousDeviceLabel || 'otro dispositivo'} (${workoutName}).`;
         totalMultiDeviceAlerts += 1;
         lastAlertAt = nowIso;
         lastAlertMessage = msg;
@@ -3307,11 +3343,15 @@ class StorageService {
       });
     }
 
+    const sessionToken = this.createSessionToken();
+
     const nextAudit: AthleteSecurityAudit = {
       athleteId: user.id,
       athleteName: user.name,
       activeDeviceId: deviceId,
       activeDeviceLabel: deviceLabel,
+      activeSessionToken: user.role === 'client' ? sessionToken : undefined,
+      activeLockAt: user.role === 'client' ? nowIso : undefined,
       lastOpenedAt: nowIso,
       lastWorkoutId: workout.id,
       lastWorkoutName: workoutName,
@@ -3325,15 +3365,47 @@ class StorageService {
       lastAlertMessage
     };
 
-    if (user.role === 'client' && (!sameDaySameWorkoutSameDevice || multiDeviceDetected)) {
+    if (user.role === 'client') {
       await this.upsertSecurityAuditCloud(nextAudit);
     }
 
     return {
       multiDeviceDetected,
+      blockedByActiveSession: false,
       previousDeviceLabel,
+      sessionToken,
       audit: nextAudit
     };
+  }
+
+  async verifyActiveSessionLock(
+    athleteId: string,
+    sessionToken: string
+  ): Promise<{ valid: boolean; holderLabel?: string }> {
+    if (!athleteId || !sessionToken) return { valid: true };
+    const audits = await this.syncSecurityAuditsFromCloud(athleteId);
+    const current = audits[athleteId];
+    if (!current || !current.activeSessionToken) return { valid: true };
+    const myDeviceId = this.getOrCreateDeviceId();
+    if (current.activeSessionToken !== sessionToken || (current.activeDeviceId && current.activeDeviceId !== myDeviceId)) {
+      return { valid: false, holderLabel: current.activeDeviceLabel || 'otro dispositivo' };
+    }
+    return { valid: true };
+  }
+
+  async releaseSessionLock(athleteId: string, sessionToken?: string): Promise<void> {
+    if (!athleteId) return;
+    const prev = this.getAthleteSecurityAudit(athleteId);
+    if (!prev) return;
+    const myDeviceId = this.getOrCreateDeviceId();
+    if (prev.activeDeviceId !== myDeviceId) return;
+    if (sessionToken && prev.activeSessionToken && prev.activeSessionToken !== sessionToken) return;
+    const nextAudit: AthleteSecurityAudit = {
+      ...prev,
+      activeSessionToken: undefined,
+      activeLockAt: undefined
+    };
+    await this.upsertSecurityAuditCloud(nextAudit);
   }
 
   async recordSecurityAlert(
@@ -3419,6 +3491,8 @@ class StorageService {
       athleteName: prev?.athleteName || athName,
       activeDeviceId: prev?.activeDeviceId || this.getOrCreateDeviceId(),
       activeDeviceLabel: prev?.activeDeviceLabel || this.getDeviceLabel(),
+      activeSessionToken: undefined,
+      activeLockAt: undefined,
       lastOpenedAt: prev?.lastOpenedAt || nowIso,
       lastWorkoutId: prev?.lastWorkoutId || workoutId,
       lastWorkoutName: prev?.lastWorkoutName || workoutName,

@@ -209,6 +209,8 @@ export interface WorkoutExercise {
     drops: DropSetNode[];
     strategy?: 'fixed' | 'progressive'; 
   };
+  _tplTags?: string[];
+  _tplDuration?: number;
 }
 
 export interface Workout {
@@ -223,6 +225,8 @@ export interface Workout {
   isTemplate?: boolean; 
   assignedTo?: string; 
   location?: string; 
+  tags?: string[];
+  estimatedDurationMin?: number;
 }
 
 export interface ProgressState {

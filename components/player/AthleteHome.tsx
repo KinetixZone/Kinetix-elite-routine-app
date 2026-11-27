@@ -83,11 +83,37 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
   const [isSavingPwd, setIsSavingPwd] = useState(false);
   const [copiedClabe, setCopiedClabe] = useState(false);
   const [showAllPreview, setShowAllPreview] = useState(false);
+  const [showAllPRs, setShowAllPRs] = useState(false);
   const [branding, setBranding] = useState(() => storageService.getBranding());
+  const [remoteLockDevice, setRemoteLockDevice] = useState<string | null>(null);
+  const [isTransferringDevice, setIsTransferringDevice] = useState(false);
+
+  const checkRemoteSessionLock = async () => {
+    if (user.role !== 'client') return;
+    const audits = await storageService.syncSecurityAuditsFromCloud(user.id);
+    const audit = audits[user.id];
+    if (storageService.hasActiveLockOnOtherDevice(audit)) {
+      setRemoteLockDevice(audit?.activeDeviceLabel || 'otro dispositivo');
+    } else {
+      setRemoteLockDevice(null);
+    }
+  };
 
   useEffect(() => {
     void storageService.syncBrandingFromCloud().then(setBranding);
-  }, []);
+    void checkRemoteSessionLock();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkRemoteSessionLock();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [user.id, user.role]);
 
   const daysUntilCycleEnd = useMemo(() => {
     if (user.role !== 'client' || user.isUnlimited || !user.cycleEndDate || user.isActive === false) return null;
@@ -559,6 +585,48 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
                           Solicitar Sesión de Hoy al Coach 📲
                         </a>
                     </div>
+                 ) : remoteLockDevice ? (
+                    /* BLOQUEO ESTRICTO ANTI-COMPARTIR: OTRO DISPOSITIVO TIENE LA SESIÓN ABIERTA EN VIVO */
+                    <div className="bg-[#0F0F11] border border-amber-500/40 rounded-3xl p-7 md:p-8 text-center space-y-5">
+                      <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-2xl">
+                        🛡️
+                      </div>
+                      <div className="space-y-2 max-w-md mx-auto">
+                        <p className="text-[10px] font-black uppercase tracking-[0.25em] text-amber-400">
+                          Sesión Única Activa
+                        </p>
+                        <h2 className="text-2xl font-black uppercase italic text-white">
+                          Rutina en uso en {remoteLockDevice}
+                        </h2>
+                        <p className="text-xs text-white/70 leading-relaxed">
+                          Por seguridad metodológica no es posible visualizar ni entrenar la rutina en dos dispositivos al mismo tiempo. Cierra la sesión en el otro equipo o transfiérela aquí (el otro dispositivo quedará bloqueado de inmediato).
+                        </p>
+                      </div>
+                      <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void checkRemoteSessionLock()}
+                          className="w-full sm:w-auto px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-black uppercase tracking-wider text-white transition-all"
+                        >
+                          ↻ Ya cerré el otro equipo
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isTransferringDevice}
+                          onClick={async () => {
+                            if (isTransferringDevice) return;
+                            setIsTransferringDevice(true);
+                            await storageService.recordSessionOpen(user, currentWorkout, { forceClaim: true });
+                            setRemoteLockDevice(null);
+                            setIsTransferringDevice(false);
+                            onStartSession(currentWorkout);
+                          }}
+                          className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-black uppercase tracking-wider text-white shadow-lg transition-all"
+                        >
+                          {isTransferringDevice ? 'Transfiriendo...' : 'Transferir Aquí y Bloquear el Otro'}
+                        </button>
+                      </div>
+                    </div>
                  ) : (
                     /* TARJETA ESTILO SMART FIT: "ESTO HARÁS HOY" CON LISTA DE EJERCICIOS */
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -878,18 +946,29 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
                    <h3 className="text-sm font-black uppercase tracking-wider text-white">Tus Récords Personales (PR)</h3>
                    <div className="space-y-2">
                      {prsList.length > 0 ? (
-                       prsList.map((pr, idx) => (
-                         <div key={idx} className="bg-black/50 border border-white/10 p-3.5 rounded-2xl flex justify-between items-center">
-                           <div>
-                             <p className="text-xs font-black uppercase italic text-white">{pr.exerciseName}</p>
-                             <p className="text-[11px] text-white/50 tabular-nums">{pr.weight} kg × {pr.reps} reps · {pr.date}</p>
+                       <>
+                         {(showAllPRs ? prsList : prsList.slice(0, 5)).map((pr, idx) => (
+                           <div key={idx} className="bg-black/50 border border-white/10 p-3.5 rounded-2xl flex justify-between items-center">
+                             <div>
+                               <p className="text-xs font-black uppercase italic text-white">{pr.exerciseName}</p>
+                               <p className="text-[11px] text-white/50 tabular-nums">{pr.weight} kg × {pr.reps} reps · {pr.date}</p>
+                             </div>
+                             <div className="text-right">
+                               <span className="text-[10px] text-red-400 font-bold uppercase block">1RM Est.</span>
+                               <span className="text-base font-black text-white tabular-nums">{pr.estimated1RM} kg</span>
+                             </div>
                            </div>
-                           <div className="text-right">
-                             <span className="text-[10px] text-red-400 font-bold uppercase block">1RM Est.</span>
-                             <span className="text-base font-black text-white tabular-nums">{pr.estimated1RM} kg</span>
-                           </div>
-                         </div>
-                       ))
+                         ))}
+                         {prsList.length > 5 && (
+                           <button
+                             type="button"
+                             onClick={() => setShowAllPRs(v => !v)}
+                             className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-black uppercase tracking-wider text-cyan-300 transition-all"
+                           >
+                             {showAllPRs ? '▲ Ver menos récords' : `▼ Ver todos los récords (${prsList.length})`}
+                           </button>
+                         )}
+                       </>
                      ) : (
                        <p className="py-4 text-center text-white/40 text-xs">Tus PRs se calculan automáticamente al registrar tus series.</p>
                      )}
