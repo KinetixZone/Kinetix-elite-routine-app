@@ -441,10 +441,100 @@ class StorageService {
 
   private cachedServerDate: { date: string; fetchedAt: number } | null = null;
   private readonly TEMPLATES_META_KEY = 'kinetix_templates_meta_v1';
+  private readonly PENDING_LOGS_KEY = 'kinetix_pending_logs_v1';
+  private readonly PENDING_TPLS_KEY = 'kinetix_pending_tpls_v1';
   private readonly TEMPLATES_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
   private readonly BACKGROUND_REVALIDATE_COOLDOWN_MS = 20_000;
   private templatesInflight = new Map<string, Promise<Workout[]>>();
   private lastBgRevalidateAt = new Map<string, number>();
+  private flushInflight: Promise<void> | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        void this.flushPendingCloudSync();
+      });
+      if (navigator.onLine) {
+        setTimeout(() => { void this.flushPendingCloudSync(); }, 1500);
+      }
+    }
+  }
+
+  private queuePendingLogs(rows: any[]) {
+    if (!rows.length) return;
+    try {
+      const prev: any[] = JSON.parse(localStorage.getItem(this.PENDING_LOGS_KEY) || '[]');
+      const sig = (r: any) => `${r.athlete_id || ''}|${r.exercise_id}|${r.timestamp}|${r.weight}|${r.reps}`;
+      const seen = new Set(prev.map(sig));
+      const merged = [...prev];
+      rows.forEach(r => { if (!seen.has(sig(r))) { seen.add(sig(r)); merged.push(r); } });
+      localStorage.setItem(this.PENDING_LOGS_KEY, JSON.stringify(merged.slice(-250)));
+    } catch {}
+  }
+
+  private queuePendingTemplate(tpl: Workout) {
+    try {
+      const prev: Workout[] = JSON.parse(localStorage.getItem(this.PENDING_TPLS_KEY) || '[]');
+      const next = [...prev.filter(t => t.id !== tpl.id), tpl].slice(-50);
+      localStorage.setItem(this.PENDING_TPLS_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  private dequeuePendingTemplate(id: string) {
+    try {
+      const prev: Workout[] = JSON.parse(localStorage.getItem(this.PENDING_TPLS_KEY) || '[]');
+      if (!prev.length) return;
+      const next = prev.filter(t => t.id !== id);
+      if (next.length === 0) localStorage.removeItem(this.PENDING_TPLS_KEY);
+      else localStorage.setItem(this.PENDING_TPLS_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  async flushPendingCloudSync(): Promise<void> {
+    if (!isSupabaseConfigured || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    if (this.flushInflight) return this.flushInflight;
+
+    this.flushInflight = (async () => {
+      try {
+        const rawTpls = localStorage.getItem(this.PENDING_TPLS_KEY);
+        if (rawTpls) {
+          const pendingTpls: Workout[] = JSON.parse(rawTpls);
+          const remainingTpls: Workout[] = [];
+          for (const tpl of pendingTpls) {
+            try {
+              const { error } = await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(tpl));
+              if (error) remainingTpls.push(tpl);
+            } catch {
+              remainingTpls.push(tpl);
+            }
+          }
+          if (remainingTpls.length === 0) localStorage.removeItem(this.PENDING_TPLS_KEY);
+          else localStorage.setItem(this.PENDING_TPLS_KEY, JSON.stringify(remainingTpls));
+        }
+      } catch {}
+
+      try {
+        const rawLogs = localStorage.getItem(this.PENDING_LOGS_KEY);
+        if (rawLogs) {
+          const pendingLogs: any[] = JSON.parse(rawLogs);
+          if (Array.isArray(pendingLogs) && pendingLogs.length > 0) {
+            const { error } = await supabase.from('workout_logs').insert(pendingLogs);
+            if (!error) {
+              localStorage.removeItem(this.PENDING_LOGS_KEY);
+            } else {
+              const basicRows = pendingLogs.map(({ notes: _n, ...rest }) => rest);
+              const { error: err2 } = await supabase.from('workout_logs').insert(basicRows);
+              if (!err2) localStorage.removeItem(this.PENDING_LOGS_KEY);
+            }
+          }
+        }
+      } catch {}
+    })().finally(() => {
+      this.flushInflight = null;
+    });
+
+    return this.flushInflight;
+  }
 
   getSystemConfig() {
       try {
@@ -965,6 +1055,7 @@ class StorageService {
       const cutoff30d = this.getLocalTodayIso(new Date(Date.now() - 30 * 86400000));
 
       if (isSupabaseConfigured) {
+        await this.flushPendingCloudSync();
         try {
           let query = supabase.from('kinetix_templates').select('*');
           if (athleteId) {
@@ -1201,11 +1292,14 @@ class StorageService {
         const { error } = await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(template));
         if (error) {
           console.warn('Supabase saveTemplate error (respaldado localmente):', error.message);
+          this.queuePendingTemplate(template);
           return { synced: false, error: error.message };
         }
+        this.dequeuePendingTemplate(template.id);
         return { synced: true };
       } catch (e: any) {
         console.error('Error al sincronizar con Nube', e);
+        this.queuePendingTemplate(template);
         return { synced: false, error: e?.message || 'Error de red' };
       }
     }
@@ -1588,15 +1682,20 @@ class StorageService {
           // Fallback seguro si la columna notes aún no existe en Supabase
           const basicRows = fullRows.map(({ notes: _n, ...rest }) => rest);
           const { error: err2 } = await supabase.from('workout_logs').insert(basicRows);
-          if (err2) console.warn('Cloud log insert skipped:', err2.message);
+          if (err2) {
+            console.warn('Cloud log insert queued for WiFi retry:', err2.message);
+            this.queuePendingLogs(fullRows);
+          }
         }
       } catch (e: any) {
-        console.warn('Cloud log insert error:', e?.message);
+        console.warn('Cloud log insert queued for WiFi retry:', e?.message);
+        this.queuePendingLogs(fullRows);
       }
     }
   }
 
   async syncLogsFromCloud(athleteId?: string): Promise<WorkoutLog[]> {
+    await this.flushPendingCloudSync();
     const local = this.getAllLogs();
     if (!isSupabaseConfigured) return local;
     try {
