@@ -280,20 +280,27 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
     void storageService.upsertAthleteCloud(updatedUser);
   };
 
-  const forensicStamp = `🔒 KINETIX • LIC. JORGE GONZÁLEZ • ${user.name.toUpperCase()} • ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const folioCode = `KFX-JG-${user.id.slice(-4).toUpperCase()}`;
+  const forensicStamp = `🔒 KINETIX • LIC. JORGE GONZÁLEZ • ${user.name.toUpperCase()} • FOLIO ${folioCode} • ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
   return (
     <div 
-      className="min-h-screen bg-[#050507] text-white relative overflow-x-hidden select-none"
+      className="min-h-screen bg-[#050507] text-white relative overflow-x-hidden select-none [-webkit-touch-callout:none]"
       onContextMenu={(e) => e.preventDefault()}
       onCopy={(e) => e.preventDefault()}
       onCut={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
     >
       {/* MARCA DE AGUA FORENSE VISIBLE ANTICAPTURA */}
-      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.06] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
-        {Array.from({ length: 8 }).map((_, idx) => (
-          <div key={idx} className={`whitespace-nowrap text-[10px] font-mono font-black tracking-[0.22em] text-center ${idx % 2 === 0 ? 'text-white' : 'text-red-500'}`}>
-            {forensicStamp}
+      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.12] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
+        {Array.from({ length: 12 }).map((_, idx) => (
+          <div
+            key={idx}
+            className={`whitespace-nowrap text-[10px] sm:text-[11px] font-mono font-black tracking-[0.2em] text-center ${
+              idx % 2 === 0 ? 'text-white' : 'text-red-400'
+            } ${idx % 2 === 1 ? 'translate-x-12' : '-translate-x-6'}`}
+          >
+            {`${forensicStamp}   •   ${forensicStamp}`}
           </div>
         ))}
       </div>

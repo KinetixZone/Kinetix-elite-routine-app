@@ -268,10 +268,17 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     }
   };
 
-  // Protección anticaptura: bloqueo de atajos (PrintScreen, Ctrl+P/S/U) y escudo al cambiar de app/pestaña
+  // Protección anticaptura: bloqueo de atajos (PrintScreen, Ctrl/Cmd+P/S/U/C, Cmd+Shift+3/4/5, F12) y escudo al salir de la app/pestaña
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'PrintScreen' || ((e.ctrlKey || e.metaKey) && ['p', 's', 'u'].includes(e.key.toLowerCase()))) {
+      const key = e.key.toLowerCase();
+      const target = e.target as HTMLElement | null;
+      const isEditingField = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
+      const isMacScreenshot = (e.metaKey || e.ctrlKey) && e.shiftKey && ['3', '4', '5', 's'].includes(key);
+      const isDevTools = e.key === 'F12' || ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(key));
+      const isBlockedCmd = (e.ctrlKey || e.metaKey) && (['p', 's', 'u'].includes(key) || (!isEditingField && ['c', 'a', 'x'].includes(key)));
+
+      if (e.key === 'PrintScreen' || isMacScreenshot || isDevTools || isBlockedCmd) {
         e.preventDefault();
         setPrivacyShield(true);
       }
@@ -648,10 +655,11 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
 
   return (
     <div 
-      className="min-h-screen bg-[#050507] text-white pb-40 relative overflow-hidden select-none"
+      className="min-h-screen bg-[#050507] text-white pb-40 relative overflow-hidden select-none [-webkit-touch-callout:none]"
       onContextMenu={(e) => e.preventDefault()}
       onCopy={(e) => e.preventDefault()}
       onCut={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
     >
       {/* ESCUDO ANTICAPTURA / PRIVACIDAD AL SALIR DE LA VENTANA */}
       {privacyShield && (
@@ -674,10 +682,15 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       )}
 
       {/* CAPA FORENSE ANTICAPTURA VISIBLE (PROPIEDAD INTELECTUAL) */}
-      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.06] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
-        {Array.from({ length: 8 }).map((_, idx) => (
-          <div key={idx} className={`whitespace-nowrap text-[10px] font-mono font-black tracking-[0.22em] text-center ${idx % 2 === 0 ? 'text-white' : 'text-red-500'}`}>
-            {forensicStamp}
+      <div className="fixed inset-0 pointer-events-none z-30 opacity-[0.14] overflow-hidden select-none flex flex-col justify-around rotate-[-20deg] scale-125">
+        {Array.from({ length: 12 }).map((_, idx) => (
+          <div
+            key={idx}
+            className={`whitespace-nowrap text-[10px] sm:text-[11px] font-mono font-black tracking-[0.2em] text-center ${
+              idx % 2 === 0 ? 'text-white' : 'text-red-400'
+            } ${idx % 2 === 1 ? 'translate-x-12' : '-translate-x-6'}`}
+          >
+            {`${forensicStamp}   •   ${forensicStamp}`}
           </div>
         ))}
       </div>
