@@ -604,8 +604,10 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
     Promise.all([
       storageService.syncAthletesFromCloud(),
       calendarService.syncCalendarFromCloud(),
-      storageService.syncLogsFromCloud()
-    ]).then(([cloudAthletes]) => {
+      storageService.syncLogsFromCloud(),
+      storageService.syncSecurityAuditsFromCloud()
+    ]).then(([cloudAthletes, , , secAudits]) => {
+      if (secAudits) setSecurityAuditMap(secAudits);
       if (cloudAthletes && cloudAthletes.length > 0) {
         const scoped = currentUser?.role === 'owner'
           ? storageService.ensureOwnerProfilesLocal()
@@ -737,7 +739,18 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
     [athleteAuditMap]
   );
 
+  const [securityAuditMap, setSecurityAuditMap] = useState<Record<string, any>>(() => storageService.getSecurityAudits());
+
   const selectedAudit = selectedAthlete ? athleteAuditMap[selectedAthlete.id] : undefined;
+  const selectedSecurityAudit = selectedAthlete ? securityAuditMap[selectedAthlete.id] : undefined;
+
+  const handleAcknowledgeSecurityAlerts = async () => {
+    if (!selectedAthlete) return;
+    await storageService.clearAthleteSecurityAlerts(selectedAthlete.id);
+    setSecurityAuditMap(storageService.getSecurityAudits());
+    setToastMsg('✓ Alertas de seguridad marcadas como revisadas.');
+    setTimeout(() => setToastMsg(null), 3500);
+  };
 
   const handleRepairSelectedAudit = async () => {
     setIsRepairingAthleteAudit(true);
@@ -1003,6 +1016,15 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                         {athlete.role === 'owner' && (
                           <span className="text-[7px] font-black px-2 py-0.5 rounded-full uppercase bg-amber-500/25 text-amber-300">👑 DUEÑO</span>
                         )}
+                        {(() => {
+                          const sec = securityAuditMap[athlete.id];
+                          if (!sec || ((sec.totalMultiDeviceAlerts || 0) === 0 && (sec.totalCaptureAlerts || 0) === 0)) return null;
+                          return (
+                            <span className="text-[7px] font-black px-2 py-0.5 rounded-full uppercase bg-red-500/20 text-red-300 border border-red-500/35">
+                              🛡️ Alerta Acceso
+                            </span>
+                          );
+                        })()}
                         {athlete.role === 'coach' && (
                           <span className="text-[7px] font-black px-2 py-0.5 rounded-full uppercase bg-purple-500/20 text-purple-400">COACH</span>
                         )}
@@ -1259,6 +1281,97 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                             </div>
                         </div>
                     </div>
+
+                    {/* BITÁCORA DE APERTURAS & PROTECCIÓN ANTI-COMPARTIR (0 BASURA EN SUPABASE) */}
+                    {selectedAthlete.role === 'client' && (
+                      <div className="bg-[#111318] rounded-3xl p-5 sm:p-6 border border-cyan-500/20 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm sm:text-base font-black uppercase italic text-cyan-300">
+                              🛡️ Bitácora de Aperturas & Copyright
+                            </h3>
+                            <p className="text-[10px] text-white/45">
+                              Registra fecha, hora y dispositivo al abrir rutina (1 fila fija por atleta · sin basura)
+                            </p>
+                          </div>
+                          {selectedSecurityAudit && ((selectedSecurityAudit.totalMultiDeviceAlerts || 0) > 0 || (selectedSecurityAudit.totalCaptureAlerts || 0) > 0) && (
+                            <button
+                              type="button"
+                              onClick={handleAcknowledgeSecurityAlerts}
+                              className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-black border border-amber-500/40 text-[9px] font-black uppercase tracking-wider transition-all"
+                            >
+                              ✓ Marcar alertas revisadas
+                            </button>
+                          )}
+                        </div>
+
+                        {!selectedSecurityAudit ? (
+                          <p className="text-xs text-white/40 py-2">
+                            Este atleta aún no ha abierto ninguna sesión desde que se activó la bitácora.
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div className="bg-black/50 border border-white/10 rounded-2xl p-3">
+                                <p className="text-[8px] font-black uppercase text-white/40">Última Apertura</p>
+                                <p className="text-xs font-bold text-white mt-0.5 truncate">{selectedSecurityAudit.lastWorkoutName}</p>
+                                <p className="text-[10px] font-mono text-cyan-300 mt-0.5">
+                                  {new Date(selectedSecurityAudit.lastOpenedAt).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                </p>
+                              </div>
+                              <div className="bg-black/50 border border-white/10 rounded-2xl p-3">
+                                <p className="text-[8px] font-black uppercase text-white/40">Dispositivo & Estado</p>
+                                <p className="text-xs font-bold text-white mt-0.5">{selectedSecurityAudit.activeDeviceLabel}</p>
+                                <p className={`text-[10px] font-black uppercase mt-0.5 ${selectedSecurityAudit.lastSessionCompleted ? 'text-emerald-400' : 'text-amber-300'}`}>
+                                  {selectedSecurityAudit.lastSessionCompleted ? '✓ Sesión Terminada' : '⏳ Abrió / Sin Finalizar'}
+                                </p>
+                              </div>
+                              <div className="bg-black/50 border border-white/10 rounded-2xl p-3">
+                                <p className="text-[8px] font-black uppercase text-white/40">Alertas de Seguridad</p>
+                                <p className="text-xs font-bold text-white mt-0.5">
+                                  {selectedSecurityAudit.totalMultiDeviceAlerts || 0} multidispositivo · {selectedSecurityAudit.totalCaptureAlerts || 0} captura
+                                </p>
+                                <p className="text-[10px] text-white/45 mt-0.5">
+                                  {(selectedSecurityAudit.totalMultiDeviceAlerts || 0) + (selectedSecurityAudit.totalCaptureAlerts || 0) === 0 ? 'Sin incidentes' : 'Revisar abajo'}
+                                </p>
+                              </div>
+                            </div>
+
+                            {Array.isArray(selectedSecurityAudit.recentAlerts) && selectedSecurityAudit.recentAlerts.length > 0 && (
+                              <div className="bg-red-950/30 border border-red-500/35 rounded-2xl p-3 space-y-1.5">
+                                <p className="text-[9px] font-black uppercase tracking-wider text-red-300">Avisos Recientes</p>
+                                {selectedSecurityAudit.recentAlerts.slice(0, 4).map((al: any, idx: number) => (
+                                  <p key={idx} className="text-[10px] text-red-100/90 leading-snug">
+                                    • <span className="font-mono text-red-300">{new Date(al.at).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span> — {al.message}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+
+                            {Array.isArray(selectedSecurityAudit.recentOpens) && selectedSecurityAudit.recentOpens.length > 0 && (
+                              <div className="space-y-1.5">
+                                <p className="text-[9px] font-black uppercase tracking-wider text-white/40">Últimas Aperturas (máx. 10)</p>
+                                <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                                  {selectedSecurityAudit.recentOpens.map((op: any, idx: number) => (
+                                    <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-black/40 border border-white/5 rounded-xl px-3 py-2 text-[10px]">
+                                      <div className="min-w-0">
+                                        <span className="font-bold text-white">{op.workoutName}</span>
+                                        <span className="text-white/40 ml-2 font-mono">
+                                          {new Date(op.openedAt).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {op.deviceLabel}
+                                        </span>
+                                      </div>
+                                      <span className={`text-[9px] font-black uppercase shrink-0 ${op.completed ? 'text-emerald-400' : 'text-amber-300'}`}>
+                                        {op.completed ? '✓ Finalizada' : '⏳ Sin finalizar'}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className={`rounded-3xl p-5 md:p-6 border flex flex-wrap items-center justify-between gap-4 ${isAthleteExpired(selectedAthlete) ? 'bg-amber-950/30 border-amber-500/40' : 'bg-[#1A1A1D] border-white/5'}`}>
                         <div>

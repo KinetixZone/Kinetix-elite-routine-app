@@ -23,7 +23,8 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
         }),
         storageService.fetchServerTodayIso(),
         storageService.syncAthletesFromCloud(),
-        storageService.syncLogsFromCloud()
+        storageService.syncLogsFromCloud(),
+        storageService.syncSecurityAuditsFromCloud()
       ]);
       if (active) {
         setTemplates(tpls.filter(t => t.isTemplate !== false));
@@ -328,6 +329,40 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
                    <span>📈</span> Abrir kinetix-progress.vercel.app ↗
                 </a>
             </div>
+
+            {/* ALERTAS DE SEGURIDAD / ANTI-COMPARTIR (SOLO SI HAY EVENTOS) */}
+            {(() => {
+              const secList = Object.values(storageService.getSecurityAudits()).filter(
+                a => (a.totalMultiDeviceAlerts || 0) > 0 || (a.totalCaptureAlerts || 0) > 0
+              );
+              if (secList.length === 0) return null;
+              return (
+                <div className="bg-[#140E0D] border border-amber-500/35 p-6 md:p-7 rounded-[36px] space-y-3 shadow-xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9px] font-black uppercase tracking-[0.25em] text-amber-300">🛡️ Seguridad & Copias</span>
+                    <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">{secList.length}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {secList.slice(0, 4).map(item => (
+                      <button
+                        key={item.athleteId}
+                        type="button"
+                        onClick={() => openAthleteInCRM(item.athleteId, 'profile')}
+                        className="w-full text-left bg-black/45 hover:bg-black/70 border border-white/10 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 transition-all"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-black uppercase text-white truncate">{item.athleteName}</p>
+                          <p className="text-[10px] text-amber-200/85 truncate">
+                            {item.lastAlertMessage || `${item.totalMultiDeviceAlerts} multidispositivo · ${item.totalCaptureAlerts} captura`}
+                          </p>
+                        </div>
+                        <span className="text-[9px] font-black uppercase text-amber-300 shrink-0">Revisar →</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="bg-[#0F0F11] border border-white/5 p-8 rounded-[40px] space-y-4">
                 <h4 className="text-[10px] font-black uppercase tracking-widest text-white/30">System Health</h4>

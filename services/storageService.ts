@@ -21,11 +21,15 @@ const KEYS = {
   AI_BLUEPRINTS: 'kinetix_ai_blueprints',
   SYSTEM_CONFIG: 'kinetix_system_config',
   BRANDING: 'kinetix_branding',
-  DELETED_EXERCISES: 'kinetix_deleted_exercises'
+  DELETED_EXERCISES: 'kinetix_deleted_exercises',
+  SECURITY_AUDIT: 'kinetix_security_audit_v1',
+  DEVICE_ID: 'kinetix_device_id_v1'
 };
 
 const SYS_BRANDING_ROW_ID = '__kinetix_sys_branding__';
 const SYS_EXERCISES_ROW_ID = '__kinetix_sys_exercises__';
+const SYS_AUDIT_ROW_PREFIX = '__kinetix_audit_';
+const isSystemTemplateRow = (id?: string): boolean => !!id && id.startsWith('__kinetix_');
 
 export const LEGACY_EXERCISE_ID_MAP: Record<string, string> = {
   'ch-1': 'ch-01',
@@ -121,6 +125,43 @@ export interface AthleteIntegritySummary {
   repairableCount: number;
   totalIssues: number;
   details: string[];
+}
+
+export interface AthleteOpenEntry {
+  workoutId: string;
+  workoutName: string;
+  openedAt: string;
+  dateIso: string;
+  deviceId: string;
+  deviceLabel: string;
+  completed: boolean;
+  completedAt?: string;
+}
+
+export interface SecurityAlertEntry {
+  at: string;
+  type: 'multi_device' | 'capture_attempt' | 'copy_shortcut';
+  message: string;
+  workoutId?: string;
+  workoutName?: string;
+  deviceLabel?: string;
+}
+
+export interface AthleteSecurityAudit {
+  athleteId: string;
+  athleteName: string;
+  activeDeviceId: string;
+  activeDeviceLabel: string;
+  lastOpenedAt: string;
+  lastWorkoutId: string;
+  lastWorkoutName: string;
+  lastSessionCompleted: boolean;
+  recentOpens: AthleteOpenEntry[];
+  recentAlerts: SecurityAlertEntry[];
+  totalMultiDeviceAlerts: number;
+  totalCaptureAlerts: number;
+  lastAlertAt?: string;
+  lastAlertMessage?: string;
 }
 
 export interface AthleteInsight {
@@ -608,9 +649,19 @@ class StorageService {
   async deleteAthleteCloud(athleteId: string): Promise<void> {
     const filtered = this.getAthletes().filter(a => a.id !== athleteId);
     this.saveAthletes(filtered);
+    try {
+      const audits = this.getSecurityAudits();
+      if (audits[athleteId]) {
+        delete audits[athleteId];
+        localStorage.setItem(KEYS.SECURITY_AUDIT, JSON.stringify(audits));
+      }
+    } catch {}
     if (isSupabaseConfigured) {
       try {
-        await supabase.from('athletes').delete().eq('id', athleteId);
+        await Promise.all([
+          supabase.from('athletes').delete().eq('id', athleteId),
+          supabase.from('kinetix_templates').delete().eq('id', `${SYS_AUDIT_ROW_PREFIX}${athleteId}`)
+        ]);
       } catch (e) {
         console.warn('Error deleting athlete in cloud', e);
       }
@@ -878,7 +929,7 @@ class StorageService {
       if (!deletedIds.has(p.id)) map.set(p.id, p);
     });
     localTemplates.forEach(t => {
-      if (t.id === SYS_BRANDING_ROW_ID || t.id === SYS_EXERCISES_ROW_ID || deletedIds.has(t.id)) return;
+      if (isSystemTemplateRow(t.id) || deletedIds.has(t.id)) return;
       const keepInstance = t.isTemplate !== false || !t.scheduledDate || t.scheduledDate >= cutoff30d;
       if (keepInstance) map.set(t.id, t);
     });
@@ -919,6 +970,7 @@ class StorageService {
       if (athleteId) {
         const serverToday = this.getServerTodayIsoSync();
         const isAllowedForAthlete = (t: Workout) =>
+          !isSystemTemplateRow(t.id) &&
           t.assignedTo === athleteId &&
           (!t.scheduledDate || String(t.scheduledDate).slice(0, 10) <= serverToday);
         const map = new Map<string, Workout>();
@@ -936,12 +988,12 @@ class StorageService {
         if (!deletedIds.has(p.id)) mergedMap.set(p.id, this.repairTemplateExerciseRefs(p, catalog).workout);
       });
       localScoped.forEach(t => {
-        if (t.id !== SYS_BRANDING_ROW_ID && t.id !== SYS_EXERCISES_ROW_ID && !deletedIds.has(t.id)) {
+        if (!isSystemTemplateRow(t.id) && !deletedIds.has(t.id)) {
           mergedMap.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout);
         }
       });
       cloudTemplates.forEach(t => {
-        if (t.id === SYS_BRANDING_ROW_ID || t.id === SYS_EXERCISES_ROW_ID || deletedIds.has(t.id)) return;
+        if (isSystemTemplateRow(t.id) || deletedIds.has(t.id)) return;
         const keepInstance = t.isTemplate !== false || !t.scheduledDate || t.scheduledDate >= cutoff30d;
         if (keepInstance) mergedMap.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout);
       });
@@ -1771,6 +1823,7 @@ class StorageService {
           )
       );
       localStorage.setItem(KEYS.LOG_HISTORY, JSON.stringify([doneMarker, ...prevLogs].slice(0, 250)));
+      await this.markSessionOpenCompleted(athleteId, workoutId);
 
       if (isSupabaseConfigured) {
         try {
@@ -2160,7 +2213,7 @@ class StorageService {
         if (Array.isArray(parsed)) {
           let tplListModified = false;
           const next = parsed.map(t => {
-            if (!t || t.id === SYS_BRANDING_ROW_ID || t.id === SYS_EXERCISES_ROW_ID) return t;
+            if (!t || isSystemTemplateRow(t.id)) return t;
             const res = this.repairTemplateExerciseRefs(t, catalog, options);
             if (res.changed) {
               tplListModified = true;
@@ -2231,7 +2284,7 @@ class StorageService {
 
         if (!tplRes.error && Array.isArray(tplRes.data)) {
           for (const rawTpl of tplRes.data as Workout[]) {
-            if (!rawTpl || rawTpl.id === SYS_BRANDING_ROW_ID || rawTpl.id === SYS_EXERCISES_ROW_ID) continue;
+            if (!rawTpl || isSystemTemplateRow(rawTpl.id)) continue;
             const res = this.repairTemplateExerciseRefs(rawTpl, catalog, { markUnresolved: !!options?.markUnresolved });
             if (res.changed) {
               const { error } = await supabase
@@ -2379,7 +2432,7 @@ class StorageService {
     const todayStr = this.getServerTodayIsoSync();
 
     templates.forEach(tpl => {
-      if (!tpl || tpl.id === SYS_BRANDING_ROW_ID || tpl.id === SYS_EXERCISES_ROW_ID) return;
+      if (!tpl || isSystemTemplateRow(tpl.id)) return;
       const belongsToAthlete = tpl.assignedTo === athleteId || athleteCalendarTplIds.has(tpl.id);
       if (!belongsToAthlete) return;
 
@@ -2576,7 +2629,7 @@ class StorageService {
     ]);
 
     mergedTemplates.forEach(({ tpl, source }) => {
-      if (tpl.id === SYS_BRANDING_ROW_ID || tpl.id === SYS_EXERCISES_ROW_ID) return;
+      if (isSystemTemplateRow(tpl.id)) return;
       const exList = Array.isArray(tpl.exercises) ? tpl.exercises : [];
       const schedDate = tpl.scheduledDate ? String(tpl.scheduledDate).slice(0, 10) : '';
       const hasActivityOnDate = !!schedDate && activeLogDayKeys.has(`${tpl.assignedTo || ''}|${schedDate}`);
@@ -3075,6 +3128,282 @@ class StorageService {
   }
 
   async saveUserSpecificWorkout(w: Workout) { await this.saveTemplate(w); }
+
+  // =========================================================================
+  // BITÁCORA DE APERTURA Y PROTECCIÓN ANTI-COMPARTIR (0 BASURA EN SUPABASE)
+  // 1 única fila fija por atleta (__kinetix_audit_<athleteId>) sobrescrita in-place
+  // =========================================================================
+  getOrCreateDeviceId(): string {
+    try {
+      const existing = localStorage.getItem(KEYS.DEVICE_ID);
+      if (existing) return existing;
+      const created = `dev-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-4)}`;
+      localStorage.setItem(KEYS.DEVICE_ID, created);
+      return created;
+    } catch {
+      return 'dev-web';
+    }
+  }
+
+  getDeviceLabel(): string {
+    try {
+      const ua = navigator.userAgent || '';
+      if (/iPhone/i.test(ua)) return 'iPhone';
+      if (/iPad/i.test(ua)) return 'iPad';
+      if (/Android/i.test(ua)) return 'Android';
+      if (/Mac/i.test(ua)) return 'Mac';
+      if (/Windows/i.test(ua)) return 'Windows PC';
+      return 'Navegador Web';
+    } catch {
+      return 'Dispositivo Web';
+    }
+  }
+
+  getSecurityAudits(): Record<string, AthleteSecurityAudit> {
+    try {
+      const raw = localStorage.getItem(KEYS.SECURITY_AUDIT);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  getAthleteSecurityAudit(athleteId?: string): AthleteSecurityAudit | null {
+    if (!athleteId) return null;
+    return this.getSecurityAudits()[athleteId] || null;
+  }
+
+  private saveAthleteSecurityAuditLocal(audit: AthleteSecurityAudit): void {
+    try {
+      const all = this.getSecurityAudits();
+      all[audit.athleteId] = audit;
+      localStorage.setItem(KEYS.SECURITY_AUDIT, JSON.stringify(all));
+    } catch {}
+  }
+
+  private async upsertSecurityAuditCloud(audit: AthleteSecurityAudit): Promise<void> {
+    this.saveAthleteSecurityAuditLocal(audit);
+    if (!isSupabaseConfigured) return;
+    try {
+      await supabase.from('kinetix_templates').upsert({
+        id: `${SYS_AUDIT_ROW_PREFIX}${audit.athleteId}`,
+        name: `Audit ${audit.athleteName}`.slice(0, 60),
+        publicTitle: 'Security Audit',
+        category: 'system_audit',
+        day: 0,
+        exercises: [audit] as any,
+        isCompleted: true,
+        scheduledDate: null,
+        isTemplate: false,
+        assignedTo: audit.athleteId,
+        location: 'system'
+      });
+    } catch {}
+  }
+
+  async syncSecurityAuditsFromCloud(athleteId?: string): Promise<Record<string, AthleteSecurityAudit>> {
+    const local = this.getSecurityAudits();
+    if (!isSupabaseConfigured) return local;
+    try {
+      let query = supabase.from('kinetix_templates').select('id, exercises').eq('category', 'system_audit');
+      if (athleteId) {
+        query = query.eq('id', `${SYS_AUDIT_ROW_PREFIX}${athleteId}`);
+      }
+      const { data, error } = await query;
+      if (!error && Array.isArray(data)) {
+        const next = { ...local };
+        data.forEach((row: any) => {
+          const item = Array.isArray(row?.exercises) ? (row.exercises[0] as AthleteSecurityAudit | undefined) : undefined;
+          if (item && item.athleteId) {
+            next[item.athleteId] = item;
+          }
+        });
+        localStorage.setItem(KEYS.SECURITY_AUDIT, JSON.stringify(next));
+        return next;
+      }
+    } catch {}
+    return local;
+  }
+
+  async recordSessionOpen(
+    user: User,
+    workout: Workout
+  ): Promise<{ multiDeviceDetected: boolean; previousDeviceLabel?: string; audit: AthleteSecurityAudit }> {
+    const nowIso = new Date().toISOString();
+    const todayStr = this.getServerTodayIsoSync();
+    const deviceId = this.getOrCreateDeviceId();
+    const deviceLabel = this.getDeviceLabel();
+    const workoutName = workout.publicTitle || workout.name || 'Sesión Kinetix';
+
+    const audits = user.role === 'client'
+      ? await this.syncSecurityAuditsFromCloud(user.id)
+      : this.getSecurityAudits();
+    const prev = audits[user.id];
+
+    const recentOpens = Array.isArray(prev?.recentOpens) ? [...prev.recentOpens] : [];
+    const recentAlerts = Array.isArray(prev?.recentAlerts) ? [...prev.recentAlerts] : [];
+    let totalMultiDeviceAlerts = prev?.totalMultiDeviceAlerts || 0;
+    const totalCaptureAlerts = prev?.totalCaptureAlerts || 0;
+    let lastAlertAt = prev?.lastAlertAt;
+    let lastAlertMessage = prev?.lastAlertMessage;
+
+    const prevLastOpenMs = prev?.lastOpenedAt ? new Date(prev.lastOpenedAt).getTime() : 0;
+    const within12h = prevLastOpenMs > 0 && Date.now() - prevLastOpenMs < 12 * 3600000;
+    const activeOpenToday = recentOpens.some(o => o.dateIso === todayStr && !o.completed);
+    const multiDeviceDetected =
+      user.role === 'client' &&
+      !!prev?.activeDeviceId &&
+      prev.activeDeviceId !== deviceId &&
+      (within12h || activeOpenToday);
+
+    const previousDeviceLabel = prev?.activeDeviceLabel;
+
+    if (multiDeviceDetected) {
+      const lastMultiMs = recentAlerts.find(a => a.type === 'multi_device')?.at
+        ? new Date(recentAlerts.find(a => a.type === 'multi_device')!.at).getTime()
+        : 0;
+      if (Date.now() - lastMultiMs > 10 * 60000) {
+        const msg = `Acceso desde ${deviceLabel} mientras había sesión reciente en ${previousDeviceLabel || 'otro dispositivo'} (${workoutName}).`;
+        totalMultiDeviceAlerts += 1;
+        lastAlertAt = nowIso;
+        lastAlertMessage = msg;
+        recentAlerts.unshift({
+          at: nowIso,
+          type: 'multi_device',
+          message: msg,
+          workoutId: workout.id,
+          workoutName,
+          deviceLabel
+        });
+      }
+    }
+
+    const sameDaySameWorkoutSameDevice =
+      prev?.lastWorkoutId === workout.id &&
+      prev?.activeDeviceId === deviceId &&
+      recentOpens[0]?.dateIso === todayStr;
+
+    if (!sameDaySameWorkoutSameDevice) {
+      recentOpens.unshift({
+        workoutId: workout.id,
+        workoutName,
+        openedAt: nowIso,
+        dateIso: todayStr,
+        deviceId,
+        deviceLabel,
+        completed: false
+      });
+    }
+
+    const nextAudit: AthleteSecurityAudit = {
+      athleteId: user.id,
+      athleteName: user.name,
+      activeDeviceId: deviceId,
+      activeDeviceLabel: deviceLabel,
+      lastOpenedAt: nowIso,
+      lastWorkoutId: workout.id,
+      lastWorkoutName: workoutName,
+      lastSessionCompleted: sameDaySameWorkoutSameDevice ? !!prev?.lastSessionCompleted : false,
+      recentOpens: recentOpens.slice(0, 10),
+      recentAlerts: recentAlerts.slice(0, 10),
+      totalMultiDeviceAlerts,
+      totalCaptureAlerts,
+      lastAlertAt,
+      lastAlertMessage
+    };
+
+    if (user.role === 'client' && (!sameDaySameWorkoutSameDevice || multiDeviceDetected)) {
+      await this.upsertSecurityAuditCloud(nextAudit);
+    }
+
+    return {
+      multiDeviceDetected,
+      previousDeviceLabel,
+      audit: nextAudit
+    };
+  }
+
+  async recordSecurityAlert(
+    user: User,
+    workout: Workout,
+    type: 'capture_attempt' | 'copy_shortcut',
+    message: string
+  ): Promise<void> {
+    if (!user || user.role !== 'client') return;
+    const nowIso = new Date().toISOString();
+    const deviceId = this.getOrCreateDeviceId();
+    const deviceLabel = this.getDeviceLabel();
+    const prev = this.getAthleteSecurityAudit(user.id);
+    const lastAlertMs = prev?.lastAlertAt ? new Date(prev.lastAlertAt).getTime() : 0;
+    if (Date.now() - lastAlertMs < 3 * 60000) return;
+
+    const recentAlerts: SecurityAlertEntry[] = [
+      {
+        at: nowIso,
+        type,
+        message,
+        workoutId: workout.id,
+        workoutName: workout.publicTitle || workout.name,
+        deviceLabel
+      },
+      ...(Array.isArray(prev?.recentAlerts) ? prev!.recentAlerts : [])
+    ].slice(0, 10);
+
+    const nextAudit: AthleteSecurityAudit = {
+      athleteId: user.id,
+      athleteName: user.name,
+      activeDeviceId: prev?.activeDeviceId || deviceId,
+      activeDeviceLabel: prev?.activeDeviceLabel || deviceLabel,
+      lastOpenedAt: prev?.lastOpenedAt || nowIso,
+      lastWorkoutId: prev?.lastWorkoutId || workout.id,
+      lastWorkoutName: prev?.lastWorkoutName || workout.publicTitle || workout.name,
+      lastSessionCompleted: !!prev?.lastSessionCompleted,
+      recentOpens: Array.isArray(prev?.recentOpens) ? prev!.recentOpens.slice(0, 10) : [],
+      recentAlerts,
+      totalMultiDeviceAlerts: prev?.totalMultiDeviceAlerts || 0,
+      totalCaptureAlerts: (prev?.totalCaptureAlerts || 0) + 1,
+      lastAlertAt: nowIso,
+      lastAlertMessage: message
+    };
+    await this.upsertSecurityAuditCloud(nextAudit);
+  }
+
+  async markSessionOpenCompleted(athleteId: string, workoutId: string): Promise<void> {
+    const prev = this.getAthleteSecurityAudit(athleteId);
+    if (!prev) return;
+    const nowIso = new Date().toISOString();
+    const todayStr = this.getServerTodayIsoSync();
+    let updated = false;
+    const recentOpens = (prev.recentOpens || []).map((entry, idx) => {
+      if (!entry.completed && (entry.workoutId === workoutId || (idx === 0 && entry.dateIso === todayStr))) {
+        updated = true;
+        return { ...entry, completed: true, completedAt: nowIso };
+      }
+      return entry;
+    });
+    if (!updated && prev.lastSessionCompleted) return;
+    const nextAudit: AthleteSecurityAudit = {
+      ...prev,
+      lastSessionCompleted: true,
+      recentOpens
+    };
+    await this.upsertSecurityAuditCloud(nextAudit);
+  }
+
+  async clearAthleteSecurityAlerts(athleteId: string): Promise<void> {
+    const prev = this.getAthleteSecurityAudit(athleteId);
+    if (!prev) return;
+    const nextAudit: AthleteSecurityAudit = {
+      ...prev,
+      recentAlerts: [],
+      totalMultiDeviceAlerts: 0,
+      totalCaptureAlerts: 0,
+      lastAlertAt: undefined,
+      lastAlertMessage: undefined
+    };
+    await this.upsertSecurityAuditCloud(nextAudit);
+  }
 }
 
 export interface SystemConfig {

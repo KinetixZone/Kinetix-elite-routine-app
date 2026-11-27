@@ -219,6 +219,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [aiDebrief, setAiDebrief] = useState<string | null>(null);
   const [showConverter, setShowConverter] = useState(false);
   const [privacyShield, setPrivacyShield] = useState(false);
+  const [securityNotice, setSecurityNotice] = useState<string | null>(null);
   const [exerciseNotes, setExerciseNotes] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -268,6 +269,20 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     }
   };
 
+  // Bitácora de apertura al entrar al entreno (1 sola fila por atleta · 0 basura en nube)
+  useEffect(() => {
+    if (!user || user.role !== 'client' || !workout?.id) return;
+    let active = true;
+    storageService.recordSessionOpen(user, workout).then(res => {
+      if (active && res.multiDeviceDetected) {
+        setSecurityNotice(
+          `⚠️ Acceso detectado en otro dispositivo (${res.previousDeviceLabel || 'previo'}). Tu sesión quedó registrada en bitácora.`
+        );
+      }
+    });
+    return () => { active = false; };
+  }, [user?.id, user?.role, workout?.id]);
+
   // Protección anticaptura: bloqueo de atajos (PrintScreen, Ctrl/Cmd+P/S/U/C, Cmd+Shift+3/4/5, F12) y escudo al salir de la app/pestaña
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -281,6 +296,16 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       if (e.key === 'PrintScreen' || isMacScreenshot || isDevTools || isBlockedCmd) {
         e.preventDefault();
         setPrivacyShield(true);
+        const msg = 'Intento de captura o copia bloqueado';
+        setSecurityNotice(`🔒 ${msg}. Esta rutina tiene copyright de Lic. Jorge González.`);
+        if (user?.role === 'client') {
+          void storageService.recordSecurityAlert(
+            user,
+            workout,
+            e.key === 'PrintScreen' || isMacScreenshot ? 'capture_attempt' : 'copy_shortcut',
+            `${msg} (${e.key.toUpperCase()})`
+          );
+        }
       }
     };
     const onVisibility = () => {
@@ -294,7 +319,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [user?.id, user?.role, workout?.id]);
 
   // TONELAJE TOTAL COMPUTADO EN TIEMPO REAL
   const currentTonnage = useMemo(() => {
@@ -680,14 +705,39 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     </div>
   );
 
+  const showBlockedActionWarning = (reason: string) => {
+    setSecurityNotice(`🔒 ${reason} · Rutina protegida con Folio ${folioCode}.`);
+    setTimeout(() => setSecurityNotice(prev => (prev && prev.includes(reason) ? null : prev)), 4500);
+  };
+
   return (
     <div 
       className="min-h-screen bg-[#050507] text-white pb-40 relative overflow-hidden select-none [-webkit-touch-callout:none]"
-      onContextMenu={(e) => e.preventDefault()}
-      onCopy={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        showBlockedActionWarning('Menú/descarga bloqueada');
+      }}
+      onCopy={(e) => {
+        e.preventDefault();
+        showBlockedActionWarning('Copia bloqueada');
+      }}
       onCut={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
+      {/* AVISO DISCRETO DE SEGURIDAD / ANTI-COMPARTIR */}
+      {securityNotice && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[160] w-[calc(100%-2rem)] max-w-md bg-amber-950/95 border border-amber-400/50 text-amber-100 rounded-2xl px-4 py-3 shadow-2xl flex items-start justify-between gap-3 animate-in fade-in">
+          <p className="text-[11px] font-bold leading-snug">{securityNotice}</p>
+          <button
+            type="button"
+            onClick={() => setSecurityNotice(null)}
+            className="text-[10px] font-black uppercase text-amber-300 hover:text-white shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* ESCUDO ANTICAPTURA / PRIVACIDAD AL SALIR DE LA VENTANA */}
       {privacyShield && (
         <div className="fixed inset-0 z-[200] bg-[#050507]/95 backdrop-blur-2xl flex items-center justify-center p-6 animate-in fade-in">
