@@ -11,6 +11,7 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
   const exercises = useMemo(() => storageService.getExercises(), [refreshTick]);
   const insights = useMemo(() => storageService.getAthleteInsights(), [refreshTick]);
   const [isClicking, setIsClicking] = useState(false);
+  const [selectedQuickId, setSelectedQuickId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -58,6 +59,102 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
       return true;
     });
   }, [insights, sitrepSearch, sitrepFilter]);
+
+  const recentTodayCompletions = useMemo(() => {
+    const todayIso = storageService.getServerTodayIsoSync();
+    const athletesMap = new Map(storageService.getAthletes().map(a => [a.id, a]));
+    const audits = storageService.getSecurityAudits();
+    const allLogs = storageService.getAllLogs();
+
+    const byAthlete = new Map<string, {
+      athleteId: string;
+      athleteName: string;
+      workoutName: string;
+      latestMs: number;
+      latestIso: string;
+      setsCount: number;
+      totalReps: number;
+      tonnageKg: number;
+      topWeightKg: number;
+      rpe?: number;
+      fatigue?: number;
+      notes?: string;
+    }>();
+
+    for (const log of allLogs) {
+      if (!log.athleteId || !log.timestamp) continue;
+      if (log.exerciseId === 'kinetix-session-reopen') continue;
+      if (storageService.getLogServerDateIso(log.timestamp) !== todayIso) continue;
+
+      const isMarker = log.exerciseId === 'kinetix-session-done' || log.exerciseId === 'kinetix-class-log';
+      const w = Number(log.weight || 0);
+      const r = Number(log.reps || 0);
+      if (!isMarker && w <= 0 && r <= 0) continue;
+
+      const ath = athletesMap.get(log.athleteId);
+      const tsMs = new Date(log.timestamp).getTime() || 0;
+      const existing = byAthlete.get(log.athleteId) || {
+        athleteId: log.athleteId,
+        athleteName: ath?.name || 'Atleta Kinetix',
+        workoutName: log.workoutName || 'Sesión de Hoy',
+        latestMs: tsMs,
+        latestIso: log.timestamp,
+        setsCount: 0,
+        totalReps: 0,
+        tonnageKg: 0,
+        topWeightKg: 0
+      };
+
+      if (tsMs >= existing.latestMs) {
+        existing.latestMs = tsMs;
+        existing.latestIso = log.timestamp;
+        if (log.workoutName) existing.workoutName = log.workoutName;
+      }
+      if (!isMarker) {
+        existing.setsCount += 1;
+        existing.totalReps += r;
+        existing.tonnageKg += w * r;
+        if (w > existing.topWeightKg) existing.topWeightKg = w;
+      }
+      if (log.feedback?.rpe) existing.rpe = log.feedback.rpe;
+      if (log.feedback?.fatigue) existing.fatigue = log.feedback.fatigue;
+      if (log.feedback?.notes?.trim()) existing.notes = log.feedback.notes.trim();
+
+      byAthlete.set(log.athleteId, existing);
+    }
+
+    Object.values(audits).forEach(audit => {
+      if (!audit?.athleteId) return;
+      const todayOpenDone = (audit.recentOpens || []).find(o => o.dateIso === todayIso && o.completed);
+      const todayFb = (audit.recentFeedbacks || []).find(f => f.dateIso === todayIso);
+      const existing = byAthlete.get(audit.athleteId);
+      if (existing) {
+        if (!existing.rpe && todayFb?.rpe) existing.rpe = todayFb.rpe;
+        if (!existing.fatigue && todayFb?.fatigue) existing.fatigue = todayFb.fatigue;
+        if (!existing.notes && todayFb?.notes) existing.notes = todayFb.notes;
+      } else if (todayOpenDone || todayFb) {
+        const refIso = todayFb?.at || todayOpenDone?.completedAt || audit.lastOpenedAt;
+        byAthlete.set(audit.athleteId, {
+          athleteId: audit.athleteId,
+          athleteName: audit.athleteName || athletesMap.get(audit.athleteId)?.name || 'Atleta Kinetix',
+          workoutName: todayFb?.workoutName || todayOpenDone?.workoutName || audit.lastWorkoutName || 'Sesión de Hoy',
+          latestMs: new Date(refIso).getTime() || 0,
+          latestIso: refIso,
+          setsCount: 0,
+          totalReps: 0,
+          tonnageKg: 0,
+          topWeightKg: 0,
+          rpe: todayFb?.rpe,
+          fatigue: todayFb?.fatigue,
+          notes: todayFb?.notes
+        });
+      }
+    });
+
+    return Array.from(byAthlete.values())
+      .sort((a, b) => b.latestMs - a.latestMs)
+      .slice(0, 3);
+  }, [refreshTick]);
 
   return (
     <div className="pt-6 md:pt-8 pb-28 px-4 md:px-6 max-w-7xl mx-auto min-h-screen animate-in fade-in duration-700">
@@ -115,6 +212,101 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
           <p className="text-[9px] font-black uppercase tracking-widest text-white/45">Ejercicios</p>
           <p className="text-2xl md:text-3xl font-black italic text-emerald-300 tabular-nums mt-1">{exercises.length}</p>
         </button>
+      </div>
+
+      {/* RESUMEN DE ACTIVIDAD RÁPIDA: ÚLTIMOS 3 ATLETAS QUE COMPLETARON HOY (1 CLIC) */}
+      <div className="mb-8 bg-[#0F0F11] border border-emerald-500/25 rounded-[32px] p-5 md:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+            <h2 className="text-xs font-black uppercase tracking-[0.25em] text-emerald-300">
+              ⚡ Actividad Rápida Hoy (Últimos 3 Cierres)
+            </h2>
+          </div>
+          <span className="text-[10px] font-bold text-white/45">
+            Toca un atleta para ver métricas al instante
+          </span>
+        </div>
+
+        {recentTodayCompletions.length === 0 ? (
+          <p className="text-xs text-white/45 py-2">
+            Aún no hay sesiones completadas registradas hoy.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {recentTodayCompletions.map(item => {
+              const isOpen = selectedQuickId === item.athleteId;
+              const timeStr = item.latestIso
+                ? new Date(item.latestIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : 'Hoy';
+              return (
+                <div
+                  key={item.athleteId}
+                  onClick={() => setSelectedQuickId(isOpen ? null : item.athleteId)}
+                  className={`rounded-2xl border p-4 cursor-pointer transition-all ${
+                    isOpen
+                      ? 'bg-emerald-950/30 border-emerald-400/60 shadow-lg'
+                      : 'bg-black/50 border-white/10 hover:border-emerald-500/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-black flex items-center justify-center shrink-0">
+                        {item.athleteName.charAt(0)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-black uppercase italic text-white truncate">{item.athleteName}</p>
+                        <p className="text-[10px] text-white/55 truncate">{item.workoutName}</p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="text-[10px] font-mono font-bold text-emerald-300 block">{timeStr}</span>
+                      <span className="text-[9px] text-white/40 font-bold">{isOpen ? '▲ Ocultar' : '▼ Métricas'}</span>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div className="mt-3 pt-3 border-t border-white/10 space-y-2.5 animate-in fade-in">
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="bg-black/60 rounded-xl p-2 border border-white/5">
+                          <span className="text-[8px] font-black uppercase text-white/40 block">Series</span>
+                          <span className="text-xs font-black text-white tabular-nums">{item.setsCount || '✓'}</span>
+                        </div>
+                        <div className="bg-black/60 rounded-xl p-2 border border-white/5">
+                          <span className="text-[8px] font-black uppercase text-white/40 block">Tonelaje</span>
+                          <span className="text-xs font-black text-cyan-300 tabular-nums">
+                            {item.tonnageKg > 0 ? `${Math.round(item.tonnageKg).toLocaleString()} kg` : '—'}
+                          </span>
+                        </div>
+                        <div className="bg-black/60 rounded-xl p-2 border border-white/5">
+                          <span className="text-[8px] font-black uppercase text-white/40 block">RPE / Fatiga</span>
+                          <span className="text-xs font-black text-red-400 tabular-nums">
+                            {item.rpe ? `@${item.rpe}` : '—'}{item.fatigue ? ` · ${item.fatigue}/5` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      {item.notes && (
+                        <p className="text-[11px] text-white/80 italic bg-black/40 rounded-xl px-3 py-2 border border-white/5">
+                          “{item.notes}”
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openAthleteInCRM(item.athleteId, 'history');
+                        }}
+                        className="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-black text-[10px] font-black uppercase tracking-wider transition-all"
+                      >
+                        Abrir Historial Completo →
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
