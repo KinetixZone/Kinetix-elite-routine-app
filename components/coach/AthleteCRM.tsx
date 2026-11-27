@@ -454,10 +454,12 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
   const [assignProgWeight, setAssignProgWeight] = useState<number>(0);
   const [assignImmediateEdit, setAssignImmediateEdit] = useState<boolean>(true);
 
-  // Propagación de sesión en edición
+  // Propagación de sesión en edición & elección de guardar en Master
   const [showPropagateModal, setShowPropagateModal] = useState(false);
   const [propagateWeeks, setPropagateWeeks] = useState(4);
   const [propagateWeightInc, setPropagateWeightInc] = useState(2.5);
+  const [showMasterChoiceModal, setShowMasterChoiceModal] = useState(false);
+  const [masterKeepZeroWeights, setMasterKeepZeroWeights] = useState(true);
 
   const [showScheduler, setShowScheduler] = useState(false);
   const [templates, setTemplates] = useState<Workout[]>([]);
@@ -879,14 +881,47 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const handleSaveAsMasterTemplate = async () => {
+  const findMatchingMasterTemplate = (workoutName?: string): Workout | undefined => {
+    if (!workoutName) return undefined;
+    const normalize = (n: string) =>
+      n
+        .replace(/^\[Personalizado\]\s*/i, '')
+        .replace(/\s*-\s*Sem\s*\d+$/i, '')
+        .replace(/\s*\(Master\)$/i, '')
+        .trim()
+        .toLowerCase();
+    const target = normalize(workoutName);
+    if (!target) return undefined;
+    return templates.find(t => t.isTemplate !== false && normalize(t.name) === target);
+  };
+
+  const applyMasterSave = async (mode: 'update' | 'new') => {
     if (!editingInstance) return;
-    const name = editingInstance.name.includes('(Master)') ? editingInstance.name : `${editingInstance.name} (Master)`;
+    const matched = mode === 'update' ? findMatchingMasterTemplate(editingInstance.name) : undefined;
+    const cleanExercises = JSON.parse(JSON.stringify(editingInstance.exercises || [])).map((ex: any) => {
+      if (!masterKeepZeroWeights) return ex;
+      const zeroLoad = (s?: string) => (s ? s.split(',').map(() => '0').join(',') : '0');
+      return {
+        ...ex,
+        targetLoad: zeroLoad(ex.targetLoad),
+        pair: ex.pair ? { ...ex.pair, targetLoad: zeroLoad(ex.pair.targetLoad) } : undefined,
+        supersetChain: Array.isArray(ex.supersetChain)
+          ? ex.supersetChain.map((sub: any) => ({ ...sub, targetLoad: zeroLoad(sub.targetLoad) }))
+          : undefined
+      };
+    });
+
+    const name = matched
+      ? matched.name
+      : editingInstance.name.includes('(Master)')
+      ? editingInstance.name
+      : `${editingInstance.name} (Master)`;
 
     const master: Workout = {
-      ...editingInstance,
-      id: `tpl-${Date.now()}`,
-      name: name,
+      ...JSON.parse(JSON.stringify(editingInstance)),
+      id: matched ? matched.id : `tpl-${Date.now()}`,
+      name,
+      exercises: cleanExercises,
       isTemplate: true,
       assignedTo: undefined,
       scheduledDate: undefined
@@ -894,8 +929,18 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
 
     await storageService.saveTemplate(master);
     await loadTemplates();
-    setToastMsg(`Plantilla "${name}" guardada en la biblioteca maestra.`);
-    setTimeout(() => setToastMsg(null), 3500);
+    setShowMasterChoiceModal(false);
+    setToastMsg(
+      matched
+        ? `✅ Rutina Master "${name}" actualizada${masterKeepZeroWeights ? ' (pesos en 0 para reutilizar)' : ''}.`
+        : `✅ Nueva Rutina Master "${name}" guardada.`
+    );
+    setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  const handleSaveAsMasterTemplate = () => {
+    if (!editingInstance) return;
+    setShowMasterChoiceModal(true);
   };
 
   const isAthleteExpired = (a: User) => storageService.isMembershipExpired(a);
@@ -1895,7 +1940,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                         onClick={handleSaveAsMasterTemplate}
                         className="px-4 py-2.5 bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 rounded-xl text-[9px] uppercase font-black transition-all flex items-center gap-1.5"
                       >
-                        💾 Guardar como Master
+                        💾 Master (Actualizar o Nueva)
                       </button>
                       <button 
                         type="button"
@@ -2242,6 +2287,65 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
               </div>
           </div>
       )}
+
+      {/* MODAL: ELECCIÓN DEL COACH PARA ACTUALIZAR O CREAR PLANTILLA MASTER */}
+      {showMasterChoiceModal && editingInstance && (() => {
+        const matchedMaster = findMatchingMasterTemplate(editingInstance.name);
+        return (
+          <div className="fixed inset-0 z-[3000] bg-black/90 backdrop-blur-md flex items-center justify-center p-5 animate-in zoom-in-95">
+            <div className="bg-[#0F0F11] w-full max-w-md rounded-[32px] border border-purple-500/35 p-6 sm:p-7 space-y-5 shadow-2xl">
+              <div className="space-y-1">
+                <p className="text-[9px] font-black uppercase tracking-widest text-purple-300">Control del Coach</p>
+                <h3 className="text-xl font-black uppercase italic text-white">¿Cómo guardar en Plantilla Master?</h3>
+                <p className="text-xs text-white/55 leading-relaxed">
+                  Si solo quieres el cambio para <strong className="text-white">{selectedAthlete?.name.split(' ')[0]}</strong>, cancela aquí y usa el botón verde <strong className="text-emerald-400">Guardar Solo para {selectedAthlete?.name.split(' ')[0]}</strong>.
+                </p>
+              </div>
+
+              <label className="flex items-start gap-3 bg-white/5 border border-white/10 rounded-2xl p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={masterKeepZeroWeights}
+                  onChange={e => setMasterKeepZeroWeights(e.target.checked)}
+                  className="mt-0.5 accent-cyan-400"
+                />
+                <span className="text-[11px] text-white/80 leading-snug">
+                  <strong className="text-cyan-300 block">Dejar pesos en 0 en la Master (Recomendado)</strong>
+                  Guarda ejercicios, series, reps y RIR sin dejar fijos los kilos de este alumno.
+                </span>
+              </label>
+
+              <div className="space-y-2.5">
+                {matchedMaster && (
+                  <button
+                    type="button"
+                    onClick={() => applyMasterSave('update')}
+                    className="w-full py-3.5 px-4 rounded-2xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider transition-all text-left flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate">✏️ Actualizar Master: {matchedMaster.name}</span>
+                    <span className="shrink-0">→</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => applyMasterSave('new')}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-200 hover:text-white border border-cyan-500/40 text-xs font-black uppercase tracking-wider transition-all text-left flex items-center justify-between gap-2"
+                >
+                  <span>➕ Guardar como Plantilla Master Nueva</span>
+                  <span>→</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMasterChoiceModal(false)}
+                  className="w-full py-3 rounded-2xl bg-white/5 hover:bg-white/10 text-white/70 text-xs font-black uppercase tracking-wider transition-all"
+                >
+                  Cancelar (solo editar este alumno)
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL: PROPAGACIÓN DE RUTINA ACTUAL */}
       {showPropagateModal && editingInstance && (
