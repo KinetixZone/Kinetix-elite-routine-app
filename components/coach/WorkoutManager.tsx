@@ -12,6 +12,7 @@ export const WorkoutManager: React.FC = () => {
   const [libraryExercises, setLibraryExercises] = useState<Exercise[]>(() => storageService.getExercises());
   const [listUndoStack, setListUndoStack] = useState<Workout[][]>([]);
   const [editingTemplate, setEditingTemplate] = useState<Workout | null>(null);
+  const [isViewOnly, setIsViewOnly] = useState(false);
   const [editorUndoStack, setEditorUndoStack] = useState<Workout[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -394,7 +395,7 @@ export const WorkoutManager: React.FC = () => {
           <div>
              <p className="text-[10px] font-black text-red-600 uppercase tracking-[0.4em] mb-1">Control Total Coach & Dueña</p>
              <h1 className="text-3xl md:text-5xl font-black uppercase italic tracking-tighter text-white leading-tight">
-                {view === 'list' ? 'Gestor de Rutinas' : view === 'editor' ? 'Diseñador de Rutinas' : view === 'meso' ? 'Planificador de Mesociclos' : view === 'library' ? 'Biblioteca de Ejercicios' : 'Asignar Rutina'}
+                {view === 'list' ? 'Gestor de Rutinas' : view === 'editor' ? (isViewOnly ? 'Modo Visualización' : 'Diseñador de Rutinas') : view === 'meso' ? 'Planificador de Mesociclos' : view === 'library' ? 'Biblioteca de Ejercicios' : 'Asignar Rutina'}
              </h1>
           </div>
           {view === 'list' && (
@@ -465,6 +466,7 @@ export const WorkoutManager: React.FC = () => {
                 </button>
                 <button 
                   onClick={() => {
+                    setIsViewOnly(false);
                     setEditorUndoStack([]);
                     setEditingTemplate({ id: `tpl-${Date.now()}`, name: '', publicTitle: '', category: 'general', day: 1, exercises: [], isTemplate: true }); 
                     setView('editor');
@@ -477,7 +479,21 @@ export const WorkoutManager: React.FC = () => {
           )}
           {view !== 'list' && (
              <div className="flex flex-wrap gap-2">
-                {view === 'editor' && editorUndoStack.length > 0 && (
+                {view === 'editor' && (
+                  <button
+                    type="button"
+                    onClick={() => setIsViewOnly(v => !v)}
+                    className={`px-4 py-3 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all min-h-[44px] ${
+                      isViewOnly
+                        ? 'bg-cyan-500 text-black border-cyan-400 shadow-lg'
+                        : 'bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black border-cyan-500/40'
+                    }`}
+                    title={isViewOnly ? 'Desbloquear edición de la rutina' : 'Bloquear inputs para revisar estructura sin riesgo de editar'}
+                  >
+                    {isViewOnly ? '✎ Habilitar Edición' : '👁️ Modo Visualización'}
+                  </button>
+                )}
+                {view === 'editor' && !isViewOnly && editorUndoStack.length > 0 && (
                   <button
                     onClick={handleEditorUndo}
                     className="px-4 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-black border border-amber-500/40 text-[10px] font-black uppercase tracking-wider transition-all min-h-[44px]"
@@ -485,7 +501,7 @@ export const WorkoutManager: React.FC = () => {
                     ↩ Deshacer Edición ({editorUndoStack.length})
                   </button>
                 )}
-                {view === 'editor' && editingTemplate && editingTemplate.name.trim() && (
+                {view === 'editor' && !isViewOnly && editingTemplate && editingTemplate.name.trim() && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -499,7 +515,7 @@ export const WorkoutManager: React.FC = () => {
                     Guardar y Asignar →
                   </button>
                 )}
-                <button onClick={() => { setView('list'); refreshData(); }} className="bg-white/5 border border-white/10 hover:bg-white hover:text-black px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all min-h-[44px]">← Regresar a Rutinas</button>
+                <button onClick={() => { setIsViewOnly(false); setView('list'); refreshData(); }} className="bg-white/5 border border-white/10 hover:bg-white hover:text-black px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all min-h-[44px]">← Regresar a Rutinas</button>
              </div>
           )}
        </div>
@@ -729,7 +745,8 @@ export const WorkoutManager: React.FC = () => {
                                 </div>
                               ) : (
                                 <>
-                                  <button onClick={() => { setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white text-white hover:text-black text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Editar">✎ Editar</button>
+                                  <button onClick={() => { setIsViewOnly(true); setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/30 text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Modo Visualización (Solo Lectura)">👁️ Ver</button>
+                                  <button onClick={() => { setIsViewOnly(false); setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white text-white hover:text-black text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Editar">✎ Editar</button>
                                   <button onClick={() => handleDuplicateTemplate(tpl)} className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 text-white/70 hover:text-white text-[10px] font-black uppercase tracking-wider border border-white/10 transition-all min-h-[42px]" title="Duplicar">📑 Clonar</button>
                                   <button onClick={() => {setAssignTarget(tpl); setView('meso');}} className="px-3.5 py-2.5 rounded-xl bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-blue-500/30 transition-all min-h-[42px]">🏗 Meso</button>
                                   <button onClick={() => {setAssignTarget(tpl); setView('assign');}} className="px-3.5 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 transition-all min-h-[42px]">📅 Asignar</button>
@@ -863,7 +880,152 @@ export const WorkoutManager: React.FC = () => {
          </div>
        )}
 
-       {view === 'editor' && editingTemplate && (
+       {view === 'editor' && editingTemplate && isViewOnly && (
+         <div className="animate-in fade-in space-y-5">
+           <div className="bg-cyan-950/25 border border-cyan-500/40 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+             <div className="space-y-1">
+               <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">
+                 👁️ Modo Visualización (Solo Lectura · Sin Riesgo de Edición)
+               </p>
+               <h2 className="text-2xl md:text-3xl font-black uppercase italic text-white">
+                 {editingTemplate.name || 'Rutina sin nombre'}
+               </h2>
+               <div className="flex flex-wrap items-center gap-2 text-xs text-white/65">
+                 {editingTemplate.publicTitle && editingTemplate.publicTitle !== editingTemplate.name && (
+                   <span>Vista Atleta: <strong className="text-white">{editingTemplate.publicTitle}</strong></span>
+                 )}
+                 <span>· {editingTemplate.exercises?.length || 0} bloques</span>
+                 <span>· {(editingTemplate.exercises || []).reduce((acc, ex) => acc + (ex.targetSets || 3), 0)} series</span>
+                 <span className="text-cyan-300 font-bold">· ⏱ ~{estimateTemplateDuration(editingTemplate)} min</span>
+               </div>
+               <div className="flex flex-wrap gap-1.5 pt-1">
+                 {getTemplateTags(editingTemplate).map(tagId => {
+                   const meta = TAG_OPTIONS.find(o => o.id === tagId);
+                   if (!meta) return null;
+                   return (
+                     <span key={tagId} className={`px-2.5 py-0.5 rounded-lg border text-[9px] font-black uppercase ${meta.badgeClass}`}>
+                       {meta.label}
+                     </span>
+                   );
+                 })}
+               </div>
+             </div>
+             <div className="flex flex-wrap gap-2 shrink-0">
+               <button
+                 type="button"
+                 onClick={() => { setAssignTarget(editingTemplate); setView('assign'); }}
+                 className="px-4 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-[10px] font-black uppercase tracking-wider transition-all"
+               >
+                 📅 Asignar
+               </button>
+               <button
+                 type="button"
+                 onClick={() => setIsViewOnly(false)}
+                 className="px-4 py-2.5 rounded-xl bg-white text-black hover:bg-cyan-400 text-[10px] font-black uppercase tracking-wider transition-all"
+               >
+                 ✎ Activar Edición
+               </button>
+             </div>
+           </div>
+
+           <div className="space-y-3">
+             {(editingTemplate.exercises || []).map((ex, idx) => (
+               <div key={idx} className="bg-[#0F0F11] border border-white/10 rounded-3xl p-5 space-y-2.5">
+                 <div className="flex flex-wrap items-center justify-between gap-2">
+                   <div className="flex items-center gap-3">
+                     <span className="w-8 h-8 rounded-xl bg-white/10 text-xs font-black text-white flex items-center justify-center tabular-nums">
+                       {idx + 1}
+                     </span>
+                     <div>
+                       <h3 className="text-base font-black uppercase italic text-white">{ex.name}</h3>
+                       {ex.pair && (
+                         <p className="text-xs font-bold text-cyan-300">
+                           + {ex.pair.name}
+                           {ex.supersetChain && ex.supersetChain.length > 0
+                             ? ` + ${ex.supersetChain.map(s => s.name).join(' + ')}`
+                             : ''}
+                         </p>
+                       )}
+                     </div>
+                   </div>
+                   <div className="flex flex-wrap gap-1.5">
+                     {ex.method && ex.method !== 'standard' && (
+                       <span className="px-2.5 py-1 rounded-lg bg-red-600/20 border border-red-500/35 text-red-300 text-[9px] font-black uppercase">
+                         {ex.method}
+                       </span>
+                     )}
+                     {ex.setType && ex.setType !== 'straight' && (
+                       <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-black uppercase">
+                         {ex.setType === 'custom' ? (ex.customSetType || 'Especial') : ex.setType.replace('_', ' ')}
+                       </span>
+                     )}
+                   </div>
+                 </div>
+
+                 <div className="flex flex-wrap gap-2 text-[11px] font-bold text-white/80 tabular-nums">
+                   <span className="px-2.5 py-1 rounded-lg bg-black/60 border border-white/10">
+                     Series/Reps: {ex.targetSets} × {ex.targetReps}
+                   </span>
+                   {ex.targetLoad && ex.targetLoad !== '0' && (
+                     <span className="px-2.5 py-1 rounded-lg bg-black/60 border border-white/10 text-cyan-300">
+                       Carga: {ex.targetLoad} kg
+                     </span>
+                   )}
+                   {ex.targetRest !== undefined && (
+                     <span className="px-2.5 py-1 rounded-lg bg-black/60 border border-white/10">
+                       Descanso: {ex.targetRest}s
+                     </span>
+                   )}
+                   {ex.targetRir && (
+                     <span className="px-2.5 py-1 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-yellow-300">
+                       RIR {ex.targetRir}
+                     </span>
+                   )}
+                   {ex.targetRpe && (
+                     <span className="px-2.5 py-1 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300">
+                       RPE {ex.targetRpe}
+                     </span>
+                   )}
+                   {ex.tempo && (
+                     <span className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
+                       Tempo {ex.tempo}
+                     </span>
+                   )}
+                   {ex.intensityPercent && (
+                     <span className="px-2.5 py-1 rounded-lg bg-pink-500/10 border border-pink-500/30 text-pink-300">
+                       {ex.intensityPercent} 1RM
+                     </span>
+                   )}
+                 </div>
+
+                 {ex.method === 'tabata' && ex.tabataConfig && (
+                   <p className="text-xs text-orange-300 font-semibold">
+                     ⏱ Tabata: {ex.tabataConfig.rounds} rondas ({ex.tabataConfig.workTimeSec}s trabajo / {ex.tabataConfig.restTimeSec}s descanso)
+                   </p>
+                 )}
+                 {ex.method === 'emom' && ex.emomConfig && (
+                   <p className="text-xs text-orange-300 font-semibold">
+                     ⏱ EMOM: {ex.emomConfig.durationMin} minutos
+                   </p>
+                 )}
+                 {ex.coachCue && (
+                   <p className="text-xs text-white/65 bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 leading-relaxed">
+                     💡 <strong className="text-white/80">Indicación:</strong> {ex.coachCue}
+                   </p>
+                 )}
+               </div>
+             ))}
+
+             {(!editingTemplate.exercises || editingTemplate.exercises.length === 0) && (
+               <div className="text-center py-12 border border-dashed border-white/10 rounded-3xl text-xs font-black uppercase text-white/35">
+                 Esta rutina aún no tiene ejercicios asignados.
+               </div>
+             )}
+           </div>
+         </div>
+       )}
+
+       {view === 'editor' && editingTemplate && !isViewOnly && (
            <div className="animate-in slide-in-from-bottom-10 space-y-6">
                <div className="bg-[#0F0F11] border border-white/10 rounded-[32px] p-6 md:p-8 space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
