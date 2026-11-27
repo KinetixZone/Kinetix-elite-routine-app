@@ -82,6 +82,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
   const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [isSavingPwd, setIsSavingPwd] = useState(false);
   const [copiedClabe, setCopiedClabe] = useState(false);
+  const [showAllPreview, setShowAllPreview] = useState(false);
   const [branding, setBranding] = useState(() => storageService.getBranding());
 
   useEffect(() => {
@@ -597,7 +598,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
                             </div>
 
                             <div className="divide-y divide-white/10">
-                                {currentWorkout.exercises.map((ex, idx) => (
+                                {(showAllPreview ? currentWorkout.exercises : currentWorkout.exercises.slice(0, 4)).map((ex, idx) => (
                                     <div key={idx} className="py-3.5 flex items-start justify-between gap-4">
                                         <div className="flex items-start gap-3.5 min-w-0">
                                             <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-xs font-black text-white/80 shrink-0 tabular-nums">
@@ -627,6 +628,17 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
                                     </div>
                                 ))}
                             </div>
+                            {currentWorkout.exercises.length > 4 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllPreview(v => !v)}
+                                className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-black uppercase tracking-wider text-cyan-300 transition-all"
+                              >
+                                {showAllPreview
+                                  ? '▲ Mostrar vista compacta (primeros 4)'
+                                  : `▼ Ver ${currentWorkout.exercises.length - 4} ejercicio(s) más (Total ${currentWorkout.exercises.length})`}
+                              </button>
+                            )}
                         </div>
                     </div>
                  )}

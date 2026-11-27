@@ -210,6 +210,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   });
 
   const [expandedIdx, setExpandedIdx] = useState<number | null>(workout.exercises.length > 0 ? 0 : null);
+  const [focusMode, setFocusMode] = useState(true);
   const [displayUnit, setDisplayUnit] = useState<WeightUnit>(user?.preferredUnit || 'kg');
   const [elapsed, setElapsed] = useState(0);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -848,8 +849,20 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
           </div>
         </div>
 
-        {/* BARRA DE NAVEGACIÓN RÁPIDA ENTRE EJERCICIOS (TIPO SMART FIT / HEVY) */}
-        <div className="max-w-4xl mx-auto px-3 md:px-8 pb-3 flex gap-2 overflow-x-auto no-scrollbar">
+        {/* BARRA DE NAVEGACIÓN RÁPIDA ENTRE EJERCICIOS (ENFOQUE 1 A 1 SIN SCROLL INFINITO) */}
+        <div className="max-w-4xl mx-auto px-3 md:px-8 pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setFocusMode(f => !f)}
+            className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap shrink-0 border transition-all ${
+              focusMode
+                ? 'bg-cyan-500/20 text-cyan-200 border-cyan-500/40'
+                : 'bg-white/10 text-white border-white/20'
+            }`}
+            title="Alternar entre ver 1 ejercicio a la vez o la lista completa"
+          >
+            {focusMode ? '🎯 1 a 1' : '📋 Todos'}
+          </button>
           {workout.exercises.map((ex, idx) => {
             const exRows = generateTrackingRows(ex);
             const doneCount = progress.workoutLogs.filter(l => exRows.some(r => r.exerciseId === l.exerciseId && r.globalIndex === l.setIndex)).length;
@@ -898,8 +911,9 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       {/* EXERCISES LIST */}
       <div className="relative z-20 p-4 space-y-4 max-w-2xl mx-auto">
         {workout.exercises.map((ex, i) => {
+          if (focusMode && i !== activeIdx) return null;
           const rows = generateTrackingRows(ex);
-          const isExpanded = expandedIdx === i;
+          const isExpanded = focusMode ? true : expandedIdx === i;
           const completedCount = progress.workoutLogs.filter(l => rows.some(r => r.exerciseId === l.exerciseId && r.globalIndex === l.setIndex)).length;
           const isAllDone = completedCount >= rows.length && rows.length > 0;
           const ghost = ghostMap[ex.exerciseId];

@@ -742,6 +742,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
   );
 
   const [securityAuditMap, setSecurityAuditMap] = useState<Record<string, any>>(() => storageService.getSecurityAudits());
+  const [athletePage, setAthletePage] = useState(1);
+  const ATHLETE_PAGE_SIZE = 15;
 
   const selectedAudit = selectedAthlete ? athleteAuditMap[selectedAthlete.id] : undefined;
   const selectedSecurityAudit = selectedAthlete ? securityAuditMap[selectedAthlete.id] : undefined;
@@ -799,6 +801,14 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
           return true;
       });
   }, [athletes, filter, athleteSearch, athleteAuditMap, currentUser?.role]);
+
+  useEffect(() => {
+    setAthletePage(1);
+  }, [filter, athleteSearch]);
+
+  const totalAthletePages = Math.max(1, Math.ceil(filteredAthletes.length / ATHLETE_PAGE_SIZE));
+  const safeAthletePage = Math.min(athletePage, totalAthletePages);
+  const pagedAthletes = filteredAthletes.slice((safeAthletePage - 1) * ATHLETE_PAGE_SIZE, safeAthletePage * ATHLETE_PAGE_SIZE);
 
   const handleUpdateUser = async (updates: Partial<User>) => {
       if (!selectedAthlete) return;
@@ -1037,8 +1047,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                </button>
              ))}
         </div>
-        <div className="space-y-3 lg:overflow-y-auto custom-scrollbar lg:max-h-[calc(100vh-260px)] lg:pr-1">
-          {filteredAthletes.map(athlete => {
+        <div className="space-y-3 lg:overflow-y-auto custom-scrollbar lg:max-h-[calc(100vh-280px)] lg:pr-1">
+          {pagedAthletes.map(athlete => {
              const expired = isAthleteExpired(athlete);
              const audit = athleteAuditMap[athlete.id];
              return (
@@ -1097,6 +1107,29 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
              <p className="text-center text-xs font-black uppercase text-white/20 py-8">No hay atletas con este filtro</p>
           )}
         </div>
+        {totalAthletePages > 1 && (
+          <div className="flex items-center justify-between gap-2 bg-[#0F0F11] border border-white/10 rounded-2xl px-3 py-2">
+            <button
+              type="button"
+              disabled={safeAthletePage <= 1}
+              onClick={() => setAthletePage(p => Math.max(1, p - 1))}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[9px] font-black uppercase text-white"
+            >
+              ← Ant
+            </button>
+            <span className="text-[10px] font-mono text-white/60 tabular-nums">
+              {safeAthletePage}/{totalAthletePages} ({filteredAthletes.length})
+            </span>
+            <button
+              type="button"
+              disabled={safeAthletePage >= totalAthletePages}
+              onClick={() => setAthletePage(p => Math.min(totalAthletePages, p + 1))}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[9px] font-black uppercase text-white"
+            >
+              Sig →
+            </button>
+          </div>
+        )}
       </div>
 
       {/* COCKPIT DEL ATLETA (Sin altura rígida cortada; scroll fluido en PC y móvil) */}

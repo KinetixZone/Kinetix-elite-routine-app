@@ -1113,5 +1113,157 @@ export const EXERCISES_DB: Exercise[] = [
     videoUrl: 'https://youtube.com/shorts/3AM7L2k7BEw?si=vEbQE6-xEuzwHEdQ',
     technique: 'Codo alineado bajo el hombro, cadera elevada en línea recta de cabeza a tobillos activando oblicuos.',
     commonErrors: ['Dejar caer la cadera o rotar el pecho hacia el suelo']
+  },
+
+  // ==========================================
+  // --- MOVILIDAD & FLEXIBILIDAD ---
+  // ==========================================
+  {
+    id: 'flx-01',
+    name: 'Movilidad de Cadera 90/90',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/nO-JNf2b3s8?si=5odeLGpzfeY4dkL_',
+    technique: 'Sentado con ambas rodillas a 90°. Rotar caderas suavemente de un lado a otro manteniendo el pecho alto.',
+    commonErrors: ['Redondear la espalda para compensar falta de rotación de cadera']
+  },
+  {
+    id: 'flx-02',
+    name: 'World\'s Greatest Stretch (Movilidad Global)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/mw6iqu9K8DY?si=K_Xu-3xVsB0seUBL',
+    technique: 'Zancada profunda, codo interno baja hacia el empeine y rota el torso abriendo el brazo hacia el techo.',
+    commonErrors: ['Doblar la rodilla trasera o apurar la rotación torácica']
+  },
+  {
+    id: 'flx-03',
+    name: 'Dislocaciones de Hombro con Banda / Palo',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/J9QSqLq4L6U?si=_g5ziS-Mc0CXFfzJ',
+    technique: 'Agarre ancho con codos bloqueados. Llevar la banda por encima de la cabeza hasta la espalda baja lento.',
+    commonErrors: ['Doblar los codos o arquear la zona lumbar al pasar arriba']
+  },
+  {
+    id: 'flx-04',
+    name: 'Gato-Camello Torácico (Cat-Cow)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/lJoKi3-XYuw?si=IOLEJ4DGqawF40Xj',
+    technique: 'En cuadrupedia, alternar flexión y extensión vertebral vértebra por vértebra exhalando al redondear.',
+    commonErrors: ['Mover solo el cuello o la pelvis de golpe sin controlar la dorsal']
+  },
+  {
+    id: 'flx-05',
+    name: 'Rotaciones Torácicas en Suelo (Open Books)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/3AM7L2k7BEw?si=vEbQE6-xEuzwHEdQ',
+    technique: 'Recostado de lado con rodilla superior sobre rodillo o suelo; abrir brazo contrario llevando el hombro atrás.',
+    commonErrors: ['Despegar la rodilla del apoyo perdiendo el bloqueo pélvico']
+  },
+  {
+    id: 'flx-06',
+    name: 'Dorsiflexión de Tobillo en Zancada (Ankle Mobility)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/Hx99A39dEMU?si=WHb1RoGc5h9oRGW5',
+    technique: 'Empujar la rodilla hacia adelante sobre la punta del pie sin despegar el talón del piso, pausa de 2 segundos.',
+    commonErrors: ['Levantar el talón o colapsar el arco del pie hacia adentro']
+  },
+  {
+    id: 'flx-07',
+    name: 'Estiramiento de Flexor de Cadera y Psoas',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/yTDROg8zZsU?si=rcvKpx7tNuH2LrjC',
+    technique: 'Media rodilla al suelo, retroversión pélvica apretando glúteo y desplazamiento suave hacia adelante sin arquear lumbar.',
+    commonErrors: ['Hiperextender la espalda baja en lugar de activar el glúteo']
+  },
+  {
+    id: 'flx-08',
+    name: 'Estiramiento Activo de Isquiotibiales (Banda / Piso)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/cd2A4tYBLDs?si=cwQE2keI09kA79ls',
+    technique: 'Boca arriba con pierna contraria estirada. Elevar pierna extendida con banda sin despegar sacro del piso.',
+    commonErrors: ['Flexionar la rodilla o levantar la cadera opuesta']
+  },
+  {
+    id: 'flx-09',
+    name: 'Apertura de Pectoral y Hombro en Pared',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/g8oG_jaAxvs?si=ymgMP-_XlUqbZ3TH',
+    technique: 'Antebrazo apoyado en marco o pared a 90°, rotar suavemente el torso en sentido opuesto respirando profundo.',
+    commonErrors: ['Adelantar el hombro generando pinzamiento anterior']
+  },
+  {
+    id: 'flx-10',
+    name: 'Deslizamientos Escapulares en Pared (Wall Slides)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://youtube.com/shorts/ShWdDYEfgoU?si=zrJCabe0t_WU9HP9',
+    technique: 'Espalda baja, dorsales y antebrazos pegados a la pared. Deslizar brazos arriba en forma de Y controlando costillas.',
+    commonErrors: ['Despegar la zona lumbar o encoger trapecios hacia las orejas']
+  },
+
+  // ==========================================
+  // --- HALTEROFILIA & POTENCIA CON BARRA (COMPLEMENTO) ---
+  // ==========================================
+  {
+    id: 'hal-03',
+    name: 'Power Clean (Cargada de Potencia)',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    technique: 'Barra pegada a las tibias. Triple extensión explosiva de cadera, rodillas y tobillos para recibir en rack con media sentadilla.',
+    commonErrors: ['Tirar temprano con los brazos antes de extender la cadera', 'Recibir con codos caídos']
+  },
+  {
+    id: 'hal-04',
+    name: 'Power Clean & Press (Cargada y Press)',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    technique: 'Power Clean explosivo hasta hombros, estabilizar abdomen/glúteos y presionar la barra verticalmente sobre la cabeza.',
+    commonErrors: ['Rebotar con la zona lumbar al empujar arriba', 'Separar la barra del cuerpo en el tirón']
+  },
+  {
+    id: 'hal-05',
+    name: 'Hang Power Clean (Cargada Colgante de Potencia)',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    technique: 'Iniciar por encima de rodillas con espalda neutra, acelerar explosivamente desde cadera y recibir con codos altos.',
+    commonErrors: ['Redondear espalda en posición colgante', 'Perder tensión en escápulas']
+  },
+  {
+    id: 'hal-06',
+    name: 'Power Snatch (Arrancada de Potencia)',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/Ms2RPgtPxl0',
+    technique: 'Agarre ancho, tirón vertical pegado al cuerpo y recepción rápida arriba con codos bloqueados en media sentadilla.',
+    commonErrors: ['Sacar la barra hacia adelante en péndulo', 'Recibir con brazos semiflexionados']
+  },
+  {
+    id: 'hal-07',
+    name: 'Hang Power Snatch (Arrancada Colgante)',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/Ms2RPgtPxl0',
+    technique: 'Desde medio muslo, bisagra de cadera tensa seguida de extensión explosiva y bloqueo firme sobre cabeza.',
+    commonErrors: ['Saltar hacia adelante persiguiendo la barra']
+  },
+  {
+    id: 'hal-08',
+    name: 'Push Press con Barra',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    technique: 'Dip vertical corto (rodillas hacia adelante sin inclinar torso) seguido de empuje explosivo con piernas y bloqueo arriba.',
+    commonErrors: ['Inclinar el pecho al frente en el dip', 'Pausar abajo perdiendo el impulso elástico']
+  },
+  {
+    id: 'hal-09',
+    name: 'Push Jerk / Split Jerk',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    technique: 'Impulso con piernas y meterse rápido debajo de la barra con brazos bloqueados (recepción en cuarto de sentadilla o tijera).',
+    commonErrors: ['Empujar solo con hombros sin usar el segundo dip']
+  },
+  {
+    id: 'hal-10',
+    name: 'Clean Pull (Tirón de Cargada)',
+    muscleGroup: 'Halterofilia',
+    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    technique: 'Mismo patrón que el Power Clean con triple extensión potente y encogimiento de trapecios sin fase de recepción.',
+    commonErrors: ['Doblar los codos antes de completar la extensión de cadera']
   }
 ];

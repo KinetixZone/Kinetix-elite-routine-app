@@ -21,6 +21,8 @@ export const WorkoutManager: React.FC = () => {
   const [exerciseCount, setExerciseCount] = useState<number>(0);
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'general' | 'travel' | 'personalizado'>('all');
   const [tplSearch, setTplSearch] = useState('');
+  const [tplPage, setTplPage] = useState(1);
+  const TPL_PAGE_SIZE = 15;
   const [athleteSearch, setAthleteSearch] = useState('');
   const [editorExSearch, setEditorExSearch] = useState('');
   const [projConfig, setProjConfig] = useState({ 
@@ -42,6 +44,7 @@ export const WorkoutManager: React.FC = () => {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { refreshData(); }, []);
+  useEffect(() => { setTplPage(1); }, [tplSearch, categoryFilter]);
 
   const refreshData = async () => {
     const [all, cloudAthletes, syncedExercises] = await Promise.all([
@@ -475,64 +478,101 @@ export const WorkoutManager: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-3">
-               {templates
-                 .filter(tpl => {
-                   const q = tplSearch.trim().toLowerCase();
-                   if (q && !tpl.name.toLowerCase().includes(q) && !(tpl.publicTitle || '').toLowerCase().includes(q)) return false;
-                   if (categoryFilter === 'all') return true;
-                   if (categoryFilter === 'travel') return tpl.category === 'travel' || tpl.name.toLowerCase().includes('viaje') || tpl.name.toLowerCase().includes('vacaciones');
-                   if (categoryFilter === 'personalizado') return tpl.category === 'personalizado' || tpl.name.toLowerCase().includes('personalizado');
-                   return tpl.category === categoryFilter;
-                 })
-                 .map(tpl => {
-                   const libIdSet = new Set(libraryExercises.map(e => e.id));
-                   const hasUnavailable = (tpl.exercises || []).some(block =>
-                     !!block?.isUnavailable ||
-                     (!!block?.exerciseId && !libIdSet.has(block.exerciseId) && !storageService.resolveExerciseId(block.exerciseId, block.name, libraryExercises)) ||
-                     (!!block?.pair?.exerciseId && !libIdSet.has(block.pair.exerciseId) && !storageService.resolveExerciseId(block.pair.exerciseId, block.pair.name, libraryExercises))
-                   );
-                   return (
-                   <div key={tpl.id} className="group flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-[#0F0F11] border border-white/10 hover:border-white/25 p-5 md:p-6 rounded-3xl transition-all">
-                       <div className="space-y-1">
-                           <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-white/40">
-                              <span className={tpl.category === 'travel' ? 'text-cyan-400' : tpl.category === 'personalizado' ? 'text-amber-400' : 'text-red-400'}>
-                                {tpl.category === 'travel' ? '🏖️ Vacaciones' : tpl.category === 'personalizado' ? '⭐ Jorge 1-on-1' : 'Kinetix Master'}
-                              </span>
-                              <span>·</span>
-                              <span>{tpl.exercises?.length || 0} Ejercicios</span>
-                              {hasUnavailable && (
-                                <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[9px] font-black">
-                                  ⚠️ Reasignar ejercicio no disponible
-                                </span>
+            {(() => {
+              const filteredTemplates = templates.filter(tpl => {
+                const q = tplSearch.trim().toLowerCase();
+                if (q && !tpl.name.toLowerCase().includes(q) && !(tpl.publicTitle || '').toLowerCase().includes(q)) return false;
+                if (categoryFilter === 'all') return true;
+                if (categoryFilter === 'travel') return tpl.category === 'travel' || tpl.name.toLowerCase().includes('viaje') || tpl.name.toLowerCase().includes('vacaciones');
+                if (categoryFilter === 'personalizado') return tpl.category === 'personalizado' || tpl.name.toLowerCase().includes('personalizado');
+                return tpl.category === categoryFilter;
+              });
+              const totalTplPages = Math.max(1, Math.ceil(filteredTemplates.length / TPL_PAGE_SIZE));
+              const safeTplPage = Math.min(tplPage, totalTplPages);
+              const pagedTemplates = filteredTemplates.slice((safeTplPage - 1) * TPL_PAGE_SIZE, safeTplPage * TPL_PAGE_SIZE);
+
+              return (
+                <>
+                  <div className="space-y-3">
+                    {pagedTemplates.map(tpl => {
+                      const libIdSet = new Set(libraryExercises.map(e => e.id));
+                      const hasUnavailable = (tpl.exercises || []).some(block =>
+                        !!block?.isUnavailable ||
+                        (!!block?.exerciseId && !libIdSet.has(block.exerciseId) && !storageService.resolveExerciseId(block.exerciseId, block.name, libraryExercises)) ||
+                        (!!block?.pair?.exerciseId && !libIdSet.has(block.pair.exerciseId) && !storageService.resolveExerciseId(block.pair.exerciseId, block.pair.name, libraryExercises))
+                      );
+                      return (
+                      <div key={tpl.id} className="group flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-[#0F0F11] border border-white/10 hover:border-white/25 p-5 md:p-6 rounded-3xl transition-all">
+                          <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-white/40">
+                                 <span className={tpl.category === 'travel' ? 'text-cyan-400' : tpl.category === 'personalizado' ? 'text-amber-400' : 'text-red-400'}>
+                                   {tpl.category === 'travel' ? '🏖️ Vacaciones' : tpl.category === 'personalizado' ? '⭐ Jorge 1-on-1' : 'Kinetix Master'}
+                                 </span>
+                                 <span>·</span>
+                                 <span>{tpl.exercises?.length || 0} Ejercicios</span>
+                                 {hasUnavailable && (
+                                   <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[9px] font-black">
+                                     ⚠️ Reasignar ejercicio no disponible
+                                   </span>
+                                 )}
+                              </div>
+                              <h3 className="text-xl font-black uppercase italic tracking-tight text-white">{tpl.name}</h3>
+                              {tpl.publicTitle && tpl.publicTitle !== tpl.name && (
+                                <p className="text-[10px] text-white/35">Vista Atleta: {tpl.publicTitle}</p>
                               )}
-                           </div>
-                           <h3 className="text-xl font-black uppercase italic tracking-tight text-white">{tpl.name}</h3>
-                           {tpl.publicTitle && tpl.publicTitle !== tpl.name && (
-                             <p className="text-[10px] text-white/35">Vista Atleta: {tpl.publicTitle}</p>
-                           )}
-                       </div>
-                       <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
-                           {confirmDeleteId === tpl.id ? (
-                             <div className="flex items-center gap-2 bg-red-950/80 border border-red-600/50 px-3 py-2 rounded-xl">
-                               <span className="text-[9px] font-black text-red-200 uppercase">¿Eliminar rutina?</span>
-                               <button onClick={() => handleDeleteTemplate(tpl.id, tpl.name)} className="px-3 py-1 bg-red-600 text-white text-[9px] font-black rounded-lg uppercase">Sí, Borrar</button>
-                               <button onClick={() => setConfirmDeleteId(null)} className="px-3 py-1 bg-white/10 text-white text-[9px] font-black rounded-lg uppercase">Cancelar</button>
-                             </div>
-                           ) : (
-                             <>
-                               <button onClick={() => { setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white text-white hover:text-black text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Editar">✎ Editar</button>
-                               <button onClick={() => handleDuplicateTemplate(tpl)} className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 text-white/70 hover:text-white text-[10px] font-black uppercase tracking-wider border border-white/10 transition-all min-h-[42px]" title="Duplicar">📑 Clonar</button>
-                               <button onClick={() => {setAssignTarget(tpl); setView('meso');}} className="px-3.5 py-2.5 rounded-xl bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-blue-500/30 transition-all min-h-[42px]">🏗 Meso</button>
-                               <button onClick={() => {setAssignTarget(tpl); setView('assign');}} className="px-3.5 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 transition-all min-h-[42px]">📅 Asignar</button>
-                               <button onClick={() => setConfirmDeleteId(tpl.id)} className="px-3 py-2.5 rounded-xl bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white text-[10px] font-black uppercase border border-red-500/20 transition-all min-h-[42px]" title="Eliminar">🗑</button>
-                             </>
-                           )}
-                       </div>
-                   </div>
-                   );
-                 })}
-            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
+                              {confirmDeleteId === tpl.id ? (
+                                <div className="flex items-center gap-2 bg-red-950/80 border border-red-600/50 px-3 py-2 rounded-xl">
+                                  <span className="text-[9px] font-black text-red-200 uppercase">¿Eliminar rutina?</span>
+                                  <button onClick={() => handleDeleteTemplate(tpl.id, tpl.name)} className="px-3 py-1 bg-red-600 text-white text-[9px] font-black rounded-lg uppercase">Sí, Borrar</button>
+                                  <button onClick={() => setConfirmDeleteId(null)} className="px-3 py-1 bg-white/10 text-white text-[9px] font-black rounded-lg uppercase">Cancelar</button>
+                                </div>
+                              ) : (
+                                <>
+                                  <button onClick={() => { setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white text-white hover:text-black text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Editar">✎ Editar</button>
+                                  <button onClick={() => handleDuplicateTemplate(tpl)} className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 text-white/70 hover:text-white text-[10px] font-black uppercase tracking-wider border border-white/10 transition-all min-h-[42px]" title="Duplicar">📑 Clonar</button>
+                                  <button onClick={() => {setAssignTarget(tpl); setView('meso');}} className="px-3.5 py-2.5 rounded-xl bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-blue-500/30 transition-all min-h-[42px]">🏗 Meso</button>
+                                  <button onClick={() => {setAssignTarget(tpl); setView('assign');}} className="px-3.5 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 transition-all min-h-[42px]">📅 Asignar</button>
+                                  <button onClick={() => setConfirmDeleteId(tpl.id)} className="px-3 py-2.5 rounded-xl bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white text-[10px] font-black uppercase border border-red-500/20 transition-all min-h-[42px]" title="Eliminar">🗑</button>
+                                </>
+                              )}
+                          </div>
+                      </div>
+                      );
+                    })}
+                    {filteredTemplates.length === 0 && (
+                      <div className="py-12 text-center border border-dashed border-white/10 rounded-3xl text-xs font-black uppercase text-white/35">
+                        No hay rutinas con este filtro
+                      </div>
+                    )}
+                  </div>
+                  {totalTplPages > 1 && (
+                    <div className="flex items-center justify-between gap-3 bg-[#0F0F11] border border-white/10 rounded-2xl px-4 py-3">
+                      <button
+                        type="button"
+                        disabled={safeTplPage <= 1}
+                        onClick={() => setTplPage(p => Math.max(1, p - 1))}
+                        className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[10px] font-black uppercase tracking-wider text-white transition-all"
+                      >
+                        ← Anterior
+                      </button>
+                      <span className="text-xs font-mono font-bold text-white/70 tabular-nums">
+                        Página {safeTplPage} / {totalTplPages} · {filteredTemplates.length} rutinas
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeTplPage >= totalTplPages}
+                        onClick={() => setTplPage(p => Math.min(totalTplPages, p + 1))}
+                        className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[10px] font-black uppercase tracking-wider text-white transition-all"
+                      >
+                        Siguiente →
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
          </div>
        )}
 

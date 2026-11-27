@@ -60,7 +60,7 @@ const ExerciseEditModal: React.FC<{ exercise?: Exercise; onClose: () => void; on
   const [errorsText, setErrorsText] = useState((exercise?.commonErrors || []).join(' | '));
   const [formErr, setFormErr] = useState<string | null>(null);
 
-  const muscleGroups = ['Pecho', 'Espalda', 'Piernas', 'Bíceps', 'Tríceps', 'Hombro', 'Glúteo', 'Abdomen', 'Funcional', 'Halterofilia'];
+  const muscleGroups = ['Pecho', 'Espalda', 'Piernas', 'Bíceps', 'Tríceps', 'Hombro', 'Glúteo', 'Abdomen', 'Movilidad & Flexibilidad', 'Funcional', 'Halterofilia', 'Cardio / Metabólico'];
   const validId = getYoutubeVideoId(formData.videoUrl);
 
   const handleSaveClick = () => {
@@ -134,6 +134,8 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
   const [undoStack, setUndoStack] = useState<Exercise[][]>([]);
   const [filter, setFilter] = useState('Todos');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 24;
   const [viewVideo, setViewVideo] = useState<string | null>(null);
   const [editingEx, setEditingEx] = useState<Exercise | undefined | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -175,6 +177,14 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
       return matchesSearch && matchesFilter;
     });
   }, [exercises, filter, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedList = filteredList.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const handleDelete = (id: string) => {
     pushUndoSnapshot(exercises);
@@ -361,9 +371,9 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
           </div>
        </div>
 
-       {/* GRID */}
+       {/* GRID PAGINADO (SIN SCROLL INFINITO) */}
        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredList.map(ex => (
+          {pagedList.map(ex => (
             <div key={ex.id} className="bg-[#0F0F11] border border-white/10 rounded-[24px] p-5 hover:border-white/25 transition-colors flex flex-col justify-between gap-4">
                <div>
                   <div className="flex justify-between items-start gap-2 mb-3">
@@ -419,6 +429,30 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
              </div>
           )}
        </div>
+
+       {totalPages > 1 && (
+         <div className="mt-6 flex items-center justify-between gap-3 bg-[#0F0F11] border border-white/10 rounded-2xl px-4 py-3">
+           <button
+             type="button"
+             disabled={safePage <= 1}
+             onClick={() => { setPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+             className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[10px] font-black uppercase tracking-wider text-white transition-all"
+           >
+             ← Anterior
+           </button>
+           <span className="text-xs font-mono font-bold text-white/70 tabular-nums">
+             Página {safePage} / {totalPages} · {filteredList.length} ejercicios
+           </span>
+           <button
+             type="button"
+             disabled={safePage >= totalPages}
+             onClick={() => { setPage(p => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+             className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30 text-[10px] font-black uppercase tracking-wider text-white transition-all"
+           >
+             Siguiente →
+           </button>
+         </div>
+       )}
 
        {/* MODALS */}
        {viewVideo && <ExerciseVideoModal url={viewVideo} onClose={() => setViewVideo(null)} />}
