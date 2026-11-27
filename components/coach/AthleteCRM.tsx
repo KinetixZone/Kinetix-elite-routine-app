@@ -9,9 +9,11 @@ import { exportAthletesToCSV, exportAthletesToXML, downloadAthletesTemplateCSV, 
 // --- SUB-COMPONENT: ATHLETE FORM MODAL (ALTA/EDICIÓN) ---
 const AthleteFormModal: React.FC<{ 
     athlete?: User | null; 
+    currentUserRole?: User['role'];
+    existingUsers?: User[];
     onClose: () => void; 
     onSave: (user: User) => void 
-}> = ({ athlete, onClose, onSave }) => {
+}> = ({ athlete, currentUserRole, existingUsers = [], onClose, onSave }) => {
     
     const [formData, setFormData] = useState<User>(athlete || {
         id: `ath-${Date.now()}`,
@@ -52,14 +54,15 @@ const AthleteFormModal: React.FC<{
         }
     };
 
-    const handleTierChange = (tier: 'regular' | 'personalizado' | 'vacaciones' | 'vip_sin_corte' | 'coach') => {
-        const isUnlimited = tier === 'vip_sin_corte' || tier === 'coach';
-        const role = tier === 'coach' ? 'coach' : 'client';
+    const handleTierChange = (tier: 'regular' | 'personalizado' | 'vacaciones' | 'vip_sin_corte' | 'coach' | 'owner') => {
+        const isUnlimited = tier === 'vip_sin_corte' || tier === 'coach' || tier === 'owner';
+        const role = tier === 'owner' ? 'owner' : tier === 'coach' ? 'coach' : 'client';
         const medTag =
           tier === 'personalizado' ? 'Personalizado Jorge Gonzalez' :
           tier === 'vacaciones' ? 'Remoto / Vacaciones' :
           tier === 'vip_sin_corte' ? 'VIP / Familia / Amigos (Sin Corte)' :
           tier === 'coach' ? 'Staff Coach Kinetix' :
+          tier === 'owner' ? 'Dueño & Coach Kinetix' :
           'Kinetix Presencial';
         setFormData({
           ...formData,
@@ -87,6 +90,15 @@ const AthleteFormModal: React.FC<{
         const cleanEmail = formData.email.trim()
           ? formData.email.trim().toLowerCase()
           : `${cleanUser}@kinetix.local`;
+        const duplicateUser = existingUsers.find(
+          u =>
+            u.id !== formData.id &&
+            ((u.username && u.username.toLowerCase() === cleanUser) || u.email.toLowerCase() === cleanEmail)
+        );
+        if (duplicateUser) {
+            setFormError(`El usuario @${cleanUser} o correo ${cleanEmail} ya está asignado a ${duplicateUser.name}.`);
+            return;
+        }
         setFormError(null);
         onSave({
           ...formData,
@@ -121,15 +133,17 @@ const AthleteFormModal: React.FC<{
                     {/* TIPO DE PERFIL Y CORTE */}
                     <div className="space-y-2">
                         <label className="text-[9px] font-black text-cyan-400 uppercase tracking-widest block">Tipo de Perfil & Permisos</label>
-                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        <div className={`grid grid-cols-2 ${currentUserRole === 'owner' ? 'sm:grid-cols-6' : 'sm:grid-cols-5'} gap-2`}>
                             {[
                                 { id: 'regular', label: 'Atleta Regular' },
                                 { id: 'personalizado', label: '⭐ Jorge 1-on-1' },
                                 { id: 'vacaciones', label: '🏖️ Vacaciones' },
                                 { id: 'vip_sin_corte', label: '∞ Familia / VIP' },
-                                { id: 'coach', label: '🛡️ Coach Staff' }
+                                { id: 'coach', label: '🛡️ Coach Staff' },
+                                ...(currentUserRole === 'owner' ? [{ id: 'owner', label: '👑 Dueño' }] : [])
                             ].map(t => {
-                                const active = (formData.accessTier || 'regular') === t.id;
+                                const resolvedTier = formData.accessTier || (formData.role === 'owner' ? 'owner' : formData.role === 'coach' ? 'coach' : 'regular');
+                                const active = resolvedTier === t.id;
                                 return (
                                     <button
                                         key={t.id}
@@ -137,7 +151,9 @@ const AthleteFormModal: React.FC<{
                                         onClick={() => handleTierChange(t.id as any)}
                                         className={`p-2.5 rounded-xl border text-[9px] font-black uppercase tracking-wider transition-all ${
                                             active
-                                              ? t.id === 'vip_sin_corte' || t.id === 'coach'
+                                              ? t.id === 'owner'
+                                                ? 'bg-amber-400 text-black border-amber-300 shadow-lg'
+                                                : t.id === 'vip_sin_corte' || t.id === 'coach'
                                                 ? 'bg-cyan-500 text-black border-cyan-400 shadow-lg'
                                                 : 'bg-red-600 text-white border-red-500 shadow-lg'
                                               : 'bg-black/60 text-white/50 border-white/10 hover:text-white'
@@ -149,7 +165,9 @@ const AthleteFormModal: React.FC<{
                             })}
                         </div>
                         <p className="text-[9px] text-white/40">
-                            {formData.accessTier === 'vip_sin_corte'
+                            {formData.role === 'owner' || formData.accessTier === 'owner'
+                              ? '👑 Dueño: Control total de usuarios, contraseñas, pagos y Sistema Core. Acceso ilimitado.'
+                              : formData.accessTier === 'vip_sin_corte'
                               ? '∞ Perfil Sin Corte: Familia, amigos o invitados especiales. Nunca vence por fecha.'
                               : formData.accessTier === 'coach'
                               ? '🛡️ Coach: Puede diseñar y asignar rutinas y ver atletas. Sin acceso a Pagos ni Sistema.'
@@ -411,12 +429,13 @@ const AthleteCalendar: React.FC<{ athleteId: string; onDayClick: (dateStr: strin
 interface Props {
   onSwitchUser: () => void;
   currentUser?: User;
+  onCurrentUserUpdate?: (user: User) => void;
 }
 
-export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
+export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurrentUserUpdate }) => {
   const [athletes, setAthletes] = useState<User[]>([]);
   const [selectedAthlete, setSelectedAthlete] = useState<User | null>(null);
-  const [filter, setFilter] = useState<'all' | 'active' | 'personalizados' | 'vip' | 'coaches' | 'vacaciones' | 'expiring' | 'suspended' | 'issues'>('all');
+  const [filter, setFilter] = useState<'all' | 'active' | 'personalizados' | 'vip' | 'coaches' | 'owners' | 'vacaciones' | 'expiring' | 'suspended' | 'issues'>('all');
   const [athleteSearch, setAthleteSearch] = useState('');
   const [tab, setTab] = useState<'profile' | 'calendar' | 'history'>('profile'); 
   const [editingInstance, setEditingInstance] = useState<Workout | null>(null);
@@ -570,7 +589,9 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
       setTab(focusTab);
       localStorage.removeItem('kinetix_focus_tab');
     }
-    const list = storageService.getAthletes();
+    const list = currentUser?.role === 'owner'
+      ? storageService.ensureOwnerProfilesLocal()
+      : storageService.getAthletes().filter(a => a.role !== 'owner');
     setAthletes(list);
     if (focusId) {
       const target = list.find(a => a.id === focusId);
@@ -586,8 +607,11 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
       storageService.syncLogsFromCloud()
     ]).then(([cloudAthletes]) => {
       if (cloudAthletes && cloudAthletes.length > 0) {
-        setAthletes(cloudAthletes);
-        setSelectedAthlete(prev => prev ? (cloudAthletes.find(a => a.id === prev.id) || cloudAthletes[0]) : cloudAthletes[0]);
+        const scoped = currentUser?.role === 'owner'
+          ? storageService.ensureOwnerProfilesLocal()
+          : cloudAthletes.filter(a => a.role !== 'owner');
+        setAthletes(scoped);
+        setSelectedAthlete(prev => prev ? (scoped.find(a => a.id === prev.id) || scoped[0]) : scoped[0]);
         setCalendarTrigger(t => t + 1);
       }
     });
@@ -732,6 +756,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
   const filteredAthletes = useMemo(() => {
       const q = athleteSearch.trim().toLowerCase();
       return athletes.filter(a => {
+          if (currentUser?.role !== 'owner' && a.role === 'owner') return false;
           if (q) {
             const matchName = a.name.toLowerCase().includes(q);
             const matchUser = (a.username || '').toLowerCase().includes(q);
@@ -742,8 +767,9 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
           if (filter === 'issues') return (athleteAuditMap[a.id]?.totalIssues || 0) > 0;
           if (filter === 'active') return a.isActive !== false;
           if (filter === 'suspended') return a.isActive === false;
-          if (filter === 'vip') return !!a.isUnlimited && a.role !== 'coach';
+          if (filter === 'vip') return !!a.isUnlimited && a.role !== 'coach' && a.role !== 'owner';
           if (filter === 'coaches') return a.role === 'coach';
+          if (filter === 'owners') return a.role === 'owner';
           if (filter === 'personalizados') {
               return a.accessTier === 'personalizado' || a.name.toLowerCase().includes('personalizad') || (a.medicalConditions && a.medicalConditions.toLowerCase().includes('personalizad'));
           }
@@ -757,7 +783,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
           }
           return true;
       });
-  }, [athletes, filter, athleteSearch, athleteAuditMap]);
+  }, [athletes, filter, athleteSearch, athleteAuditMap, currentUser?.role]);
 
   const handleUpdateUser = async (updates: Partial<User>) => {
       if (!selectedAthlete) return;
@@ -765,6 +791,9 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
       setSelectedAthlete(updated);
       const newList = athletes.map(a => a.id === updated.id ? updated : a);
       setAthletes(newList);
+      if (currentUser && currentUser.id === updated.id) {
+        onCurrentUserUpdate?.(updated);
+      }
       const res = await storageService.upsertAthleteCloud(updated);
       setToastMsg(res.ok ? `Cambios guardados y sincronizados para ${updated.name.split(' ')[0]}` : `Guardado local (${res.error || 'revisa Supabase'})`);
       setTimeout(() => setToastMsg(null), 3500);
@@ -931,10 +960,11 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
         <div className="flex bg-white/5 rounded-2xl p-1 gap-1 overflow-x-auto no-scrollbar">
              {[
                { id: 'all', label: 'Todos' },
+               ...(currentUser?.role === 'owner' ? [{ id: 'owners', label: '👑 Dueños' }] : []),
+               { id: 'coaches', label: '🛡️ Coaches' },
                ...(athletesWithIssuesCount > 0 ? [{ id: 'issues', label: `⚠️ Incidencias (${athletesWithIssuesCount})` }] : []),
                { id: 'personalizados', label: '⭐ Jorge 1-on-1' },
                { id: 'vip', label: '∞ Sin Corte' },
-               { id: 'coaches', label: '🛡️ Coaches' },
                { id: 'vacaciones', label: '🏖️ Vacaciones' },
                { id: 'active', label: 'Activos' },
                { id: 'suspended', label: 'Pausados' },
@@ -943,7 +973,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
                <button 
                  key={f.id} 
                  onClick={() => setFilter(f.id as any)} 
-                 className={`px-3 py-2 rounded-xl text-[8px] font-black uppercase whitespace-nowrap transition-all ${filter === f.id ? (f.id === 'issues' ? 'bg-amber-400 text-black' : 'bg-white text-black') : f.id === 'issues' ? 'text-amber-300 hover:text-amber-200' : 'text-white/40 hover:text-white'}`}
+                 className={`px-3 py-2 rounded-xl text-[8px] font-black uppercase whitespace-nowrap transition-all ${filter === f.id ? (f.id === 'issues' ? 'bg-amber-400 text-black' : f.id === 'owners' ? 'bg-amber-400 text-black' : 'bg-white text-black') : f.id === 'issues' || f.id === 'owners' ? 'text-amber-300 hover:text-amber-200' : 'text-white/40 hover:text-white'}`}
                >
                  {f.label}
                </button>
@@ -970,10 +1000,13 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
                             ⚠️ {audit.totalIssues} {audit.totalIssues === 1 ? 'Incidencia' : 'Incidencias'}
                           </span>
                         )}
+                        {athlete.role === 'owner' && (
+                          <span className="text-[7px] font-black px-2 py-0.5 rounded-full uppercase bg-amber-500/25 text-amber-300">👑 DUEÑO</span>
+                        )}
                         {athlete.role === 'coach' && (
                           <span className="text-[7px] font-black px-2 py-0.5 rounded-full uppercase bg-purple-500/20 text-purple-400">COACH</span>
                         )}
-                        {athlete.isUnlimited && athlete.role !== 'coach' && (
+                        {athlete.isUnlimited && athlete.role !== 'coach' && athlete.role !== 'owner' && (
                           <span className="text-[7px] font-black px-2 py-0.5 rounded-full uppercase bg-cyan-500/20 text-cyan-400">∞ SIN CORTE</span>
                         )}
                         <span className={`text-[8px] font-black px-2 py-0.5 rounded-full uppercase ${athlete.isActive === false ? 'bg-red-500/20 text-red-500' : expired ? 'bg-amber-500/20 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
@@ -1198,8 +1231,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
                                 <p className="text-[9px] text-white/40 uppercase">Controlado por Dueños/Coaches · El usuario puede cambiar su contraseña</p>
                             </div>
                             <div className="flex items-center gap-2">
-                                <span className={`text-[8px] font-mono px-2.5 py-1 rounded-full uppercase font-black ${selectedAthlete.isUnlimited ? 'bg-cyan-500/20 text-cyan-300' : 'bg-red-600/20 text-red-400'}`}>
-                                    {selectedAthlete.role === 'coach' ? '🛡️ COACH' : selectedAthlete.isUnlimited ? '∞ SIN CORTE' : 'REGULAR'}
+                                <span className={`text-[8px] font-mono px-2.5 py-1 rounded-full uppercase font-black ${selectedAthlete.role === 'owner' ? 'bg-amber-500/20 text-amber-300' : selectedAthlete.isUnlimited ? 'bg-cyan-500/20 text-cyan-300' : 'bg-red-600/20 text-red-400'}`}>
+                                    {selectedAthlete.role === 'owner' ? '👑 DUEÑO' : selectedAthlete.role === 'coach' ? '🛡️ COACH' : selectedAthlete.isUnlimited ? '∞ SIN CORTE' : 'REGULAR'}
                                 </span>
                                 <a
                                   href={getWhatsAppShareUrl()}
@@ -1284,39 +1317,41 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
                               <input type="date" className="w-full bg-black border border-white/10 rounded-xl p-4 text-white font-bold" value={selectedAthlete.cycleEndDate || ''} onChange={e => handleUpdateUser({ cycleEndDate: e.target.value })} />
                             )}
                         </div>
-                        {confirmDeleteAthleteId === selectedAthlete.id ? (
-                          <div className="flex items-center gap-2">
+                        {selectedAthlete.id !== currentUser?.id && (
+                          confirmDeleteAthleteId === selectedAthlete.id ? (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await storageService.deleteAthleteCloud(selectedAthlete.id);
+                                  const remaining = athletes.filter(a => a.id !== selectedAthlete.id);
+                                  setAthletes(remaining);
+                                  setSelectedAthlete(remaining[0] || null);
+                                  setConfirmDeleteAthleteId(null);
+                                  setToastMsg('Perfil eliminado de la plataforma.');
+                                  setTimeout(() => setToastMsg(null), 3000);
+                                }}
+                                className="px-4 py-2.5 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-wider"
+                              >
+                                Confirmar Baja
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAthleteId(null)}
+                                className="px-3 py-2.5 bg-white/10 text-white rounded-xl text-[9px] font-black uppercase"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await storageService.deleteAthleteCloud(selectedAthlete.id);
-                                const remaining = athletes.filter(a => a.id !== selectedAthlete.id);
-                                setAthletes(remaining);
-                                setSelectedAthlete(remaining[0] || null);
-                                setConfirmDeleteAthleteId(null);
-                                setToastMsg('Perfil eliminado de la plataforma.');
-                                setTimeout(() => setToastMsg(null), 3000);
-                              }}
-                              className="px-4 py-2.5 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-wider"
+                              onClick={() => setConfirmDeleteAthleteId(selectedAthlete.id)}
+                              className="px-4 py-2.5 bg-red-950/40 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all"
                             >
-                              Confirmar Baja
+                              🗑 Eliminar Perfil
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteAthleteId(null)}
-                              className="px-3 py-2.5 bg-white/10 text-white rounded-xl text-[9px] font-black uppercase"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteAthleteId(selectedAthlete.id)}
-                            className="px-4 py-2.5 bg-red-950/40 hover:bg-red-600 text-red-400 hover:text-white border border-red-500/30 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all"
-                          >
-                            🗑 Eliminar Perfil
-                          </button>
+                          )
                         )}
                     </div>
 
@@ -1682,16 +1717,21 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser }) => {
         </div>
       )}
 
-      {/* MODAL: FORMULARIO ALTA/EDICIÓN ATLETA */}
+      {/* MODAL: FORMULARIO ALTA/EDICIÓN ATLETA, COACH O DUEÑO */}
       {showFormModal && (
         <AthleteFormModal 
           athlete={athleteToEdit} 
+          currentUserRole={currentUser?.role}
+          existingUsers={athletes}
           onClose={() => setShowFormModal(false)} 
           onSave={async (u) => {
             let newList = [...athletes];
             if (athleteToEdit) newList = newList.map(a => a.id === u.id ? u : a);
             else newList.push(u);
             setAthletes(newList);
+            if (currentUser && currentUser.id === u.id) {
+              onCurrentUserUpdate?.(u);
+            }
             const res = await storageService.upsertAthleteCloud(u);
             setShowFormModal(false);
             setSelectedAthlete(u);

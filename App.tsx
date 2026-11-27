@@ -111,9 +111,11 @@ const App: React.FC = () => {
         const serverTodayIso = await storageService.fetchServerTodayIso();
         const localUser = storageService.getUser();
         if (localUser) {
+            const syncedList = await storageService.syncAthletesFromCloud();
+            const fresh = syncedList.find(
+              u => u.id === localUser.id || (localUser.email && u.email.toLowerCase() === localUser.email.toLowerCase())
+            );
             if (localUser.role !== 'owner') {
-                const syncedList = await storageService.syncAthletesFromCloud();
-                const fresh = syncedList.find(u => u.id === localUser.id);
                 if (fresh) {
                     const expired = storageService.isMembershipExpired(fresh, serverTodayIso);
                     if (fresh.isActive === false || expired) {
@@ -132,6 +134,13 @@ const App: React.FC = () => {
                     setIsLoading(false);
                     return;
                 }
+            } else if (fresh) {
+                const mergedOwner: User = { ...fresh, role: 'owner', accessTier: 'owner', isUnlimited: true };
+                storageService.saveUser(mergedOwner);
+                setUser(mergedOwner);
+                setView('home');
+                setIsLoading(false);
+                return;
             }
             setUser(localUser);
             if (localUser.role === 'client') setView('athlete_home');
@@ -289,10 +298,10 @@ const App: React.FC = () => {
                     <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-black uppercase text-white tracking-wider leading-tight">
-                                {user.name.toLowerCase().includes('leslie') ? '👑 Leslie Barrera' : user.name.toLowerCase().includes('jorge') ? '👑 Jorge González' : user.name}
+                                {user.role === 'owner' && !user.name.includes('👑') ? `👑 ${user.name}` : user.name}
                             </span>
                             <span className="px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider bg-red-600/20 text-red-400 border border-red-500/40 shrink-0">
-                                {user.name.toLowerCase().includes('jorge') ? 'HEAD COACH & DUEÑO' : user.name.toLowerCase().includes('leslie') ? 'DUEÑA & COACH' : 'COACH'}
+                                {user.name.toLowerCase().includes('jorge') ? 'HEAD COACH & DUEÑO' : user.name.toLowerCase().includes('leslie') ? 'DUEÑA & COACH' : user.role === 'owner' ? 'DUEÑO & COACH' : 'COACH'}
                             </span>
                         </div>
                         <p className="text-[10px] font-bold text-white/50 uppercase tracking-wider leading-tight mt-0.5">
@@ -405,7 +414,7 @@ const App: React.FC = () => {
         <main className="animate-in fade-in duration-500">
             {view === 'tracker' && <LiveTracker workout={currentWorkout} user={user} onFinish={handleFinishWorkout} onExit={goBack} />}
             {view === 'home' && <CoachHome onViewChange={navigateTo} currentUser={user} />}
-            {view === 'crm' && <AthleteCRM onSwitchUser={refreshWorkoutContext} currentUser={user} />}
+            {view === 'crm' && <AthleteCRM onSwitchUser={refreshWorkoutContext} currentUser={user} onCurrentUserUpdate={setUser} />}
             {view === 'library' && <ExerciseLibrary onBack={goBack} />}
             {view === 'manager' && <WorkoutManager />}
             {view === 'admin_dashboard' && <AdminDashboard currentUser={user} onNavigate={navigateTo} />}

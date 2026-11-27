@@ -15,7 +15,15 @@ export const AuthScreen: React.FC<Props> = ({ onLoginSuccess }) => {
     const [status, setStatus] = useState<'idle' | 'loading' | 'sent'>('idle');
     const [error, setError] = useState<string | null>(null);
 
-    const isAdminMode = useMemo(() => authService.isAdminEmail(email), [email]);
+    const isAdminMode = useMemo(() => {
+        const clean = email.trim().toLowerCase().replace(/^@/, '');
+        if (!clean) return false;
+        if (authService.isAdminEmail(clean)) return true;
+        const found = storageService.getAthletes().find(
+            u => u.email.toLowerCase() === clean || (u.username && u.username.toLowerCase() === clean)
+        );
+        return found?.role === 'owner' || found?.role === 'coach';
+    }, [email]);
     const isLeslie = useMemo(() => {
         const e = email.trim().toLowerCase().replace(/^@/, '');
         return e === 'leslie23tr@gmail.com' || e === 'les_barrera@outlook.com' || e === 'leslie' || e === 'leslie.barrera';

@@ -279,6 +279,45 @@ const DEFAULT_ATHLETES: User[] = [
   }
 ];
 
+export const DEFAULT_OWNERS: User[] = [
+  {
+    id: 'owner-leslie',
+    name: 'Leslie Barrera (Coach & Dueña)',
+    username: 'leslie',
+    email: 'leslie23tr@gmail.com',
+    password: 'kinetix.leslie',
+    role: 'owner',
+    accessTier: 'owner',
+    isUnlimited: true,
+    goal: Goal.PERFORMANCE,
+    level: UserLevel.ADVANCED,
+    daysPerWeek: 7,
+    equipment: ['Full Gym'],
+    streak: 100,
+    createdAt: new Date(Date.now() - 180 * 86400000).toISOString(),
+    isActive: true,
+    medicalConditions: 'Dueña & Coach Kinetix'
+  },
+  {
+    id: 'owner-jorge',
+    name: 'Jorge González (Head Coach & Dueño)',
+    username: 'jorge',
+    email: 'jorge02gonzalez@outlook.com',
+    password: 'kinetix.jorge',
+    role: 'owner',
+    accessTier: 'owner',
+    isUnlimited: true,
+    goal: Goal.PERFORMANCE,
+    level: UserLevel.ADVANCED,
+    daysPerWeek: 7,
+    equipment: ['Full Gym'],
+    streak: 100,
+    createdAt: new Date(Date.now() - 180 * 86400000).toISOString(),
+    isActive: true,
+    medicalConditions: 'Head Coach & Dueño Kinetix'
+  }
+];
+
 class StorageService {
   getBranding(): BrandingConfig {
       const defaultBranding: BrandingConfig = {
@@ -412,7 +451,7 @@ class StorageService {
       equipment: Array.isArray(row.equipment) ? row.equipment : [],
       isActive: row.is_active !== false,
       isUnlimited: !!row.is_unlimited || row.role === 'coach' || row.role === 'owner',
-      accessTier: row.access_tier || (row.is_unlimited ? 'vip_sin_corte' : 'regular'),
+      accessTier: row.access_tier || (row.role === 'owner' ? 'owner' : row.role === 'coach' ? 'coach' : row.is_unlimited ? 'vip_sin_corte' : 'regular'),
       streak: row.streak ?? 0,
       cycleEndDate: row.cycle_end_date || undefined,
       age: row.age ?? undefined,
@@ -422,6 +461,28 @@ class StorageService {
       preferredUnit: row.preferred_unit || 'kg',
       createdAt: row.created_at || new Date().toISOString()
     };
+  }
+
+  ensureOwnerProfilesLocal(): User[] {
+    const list = this.getAthletes();
+    let changed = false;
+    const next = [...list];
+    for (const defOwner of DEFAULT_OWNERS) {
+      const exists = next.some(
+        u =>
+          u.id === defOwner.id ||
+          (u.role === 'owner' && u.email.toLowerCase() === defOwner.email.toLowerCase()) ||
+          u.email.toLowerCase() === defOwner.email.toLowerCase()
+      );
+      if (!exists) {
+        next.unshift(defOwner);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveAthletes(next);
+    }
+    return next;
   }
 
   async syncAthletesFromCloud(): Promise<User[]> {

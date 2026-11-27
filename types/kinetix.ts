@@ -75,7 +75,7 @@ export interface User {
   createdAt: string; 
   isActive?: boolean; 
   isUnlimited?: boolean; // Perfiles sin corte (Familia, Amigos, VIP, Coaches)
-  accessTier?: 'regular' | 'personalizado' | 'vacaciones' | 'vip_sin_corte' | 'coach';
+  accessTier?: 'regular' | 'personalizado' | 'vacaciones' | 'vip_sin_corte' | 'coach' | 'owner';
   coachId?: string;
   lastPrDate?: string;
   complianceRate?: number; 
