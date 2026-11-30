@@ -13,6 +13,7 @@ interface Props {
   onStartSession: (workout: Workout) => void;
   onLogout: () => void;
   onUserUpdate?: (u: User) => void;
+  onBackToStaff?: () => void;
 }
 
 const getWorkoutMuscleFocus = (workout?: Workout, loggedExerciseIds?: string[]): string => {
@@ -66,7 +67,7 @@ const METHOD_LABEL: Record<string, string> = {
   superset: 'Superserie'
 };
 
-export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSession, onLogout, onUserUpdate }) => {
+export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSession, onLogout, onUserUpdate, onBackToStaff }) => {
   const [activeTab, setActiveTab] = useState<'train' | 'progress' | 'profile'>('train');
   const [tabHistory, setTabHistory] = useState<Array<'train' | 'progress' | 'profile'>>([]);
   const [tabForward, setTabForward] = useState<Array<'train' | 'progress' | 'profile'>>([]);
@@ -353,6 +354,15 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs font-bold">
+            {onBackToStaff && (
+              <button
+                type="button"
+                onClick={onBackToStaff}
+                className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/40 text-xs font-black transition-colors whitespace-nowrap"
+              >
+                ← Panel Coach
+              </button>
+            )}
             {activeTab !== 'train' && (
               <button
                 type="button"

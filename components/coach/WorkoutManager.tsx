@@ -27,13 +27,32 @@ export const WorkoutManager: React.FC = () => {
   const [tplPage, setTplPage] = useState(1);
   const TPL_PAGE_SIZE = 25;
   const [athleteSearch, setAthleteSearch] = useState('');
+  const [assignRoleFilter, setAssignRoleFilter] = useState<'all' | 'athletes' | 'staff'>('all');
   const [editorExSearch, setEditorExSearch] = useState('');
-  const [projConfig, setProjConfig] = useState({ 
-    startDate: new Date().toISOString().split('T')[0], 
-    weeks: 4, 
-    days: [] as number[], 
-    incWeight: 2.5, 
-    incReps: 0 
+  const getTodayStr = () => storageService.getServerTodayIsoSync();
+  const addDaysIso = (iso: string, days: number) => {
+    const d = new Date(`${iso}T12:00:00`);
+    d.setDate(d.getDate() + days);
+    return calendarService.getLocalDateStr(d);
+  };
+  const getEndOfMonthIso = (iso: string) => {
+    const d = new Date(`${iso}T12:00:00`);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    return calendarService.getLocalDateStr(last);
+  };
+  const [projConfig, setProjConfig] = useState(() => {
+    const today = getTodayStr();
+    return {
+      startDate: today,
+      endDate: getEndOfMonthIso(today),
+      durationPreset: 'month_end' as 'today' | '1w' | '2w' | 'month_end' | '4w' | '8w' | 'custom',
+      weeks: 4,
+      days: [1, 3, 5] as number[],
+      perAthleteDays: {} as Record<string, number[]>,
+      useCalendar: true,
+      incWeight: 2.5,
+      incReps: 0
+    };
   });
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -139,7 +158,7 @@ export const WorkoutManager: React.FC = () => {
       storageService.syncExercisesFromCloud()
     ]);
     setTemplates(all.filter(t => t.isTemplate !== false));
-    setAthletes(cloudAthletes.filter(a => a.role !== 'owner'));
+    setAthletes(cloudAthletes);
     setLibraryExercises(syncedExercises);
     setExerciseCount(syncedExercises.length);
   };
@@ -280,14 +299,72 @@ export const WorkoutManager: React.FC = () => {
     e.target.value = '';
   };
 
+  const applyDurationPreset = (
+    preset: 'today' | '1w' | '2w' | 'month_end' | '4w' | '8w' | 'custom',
+    baseStart?: string
+  ) => {
+    const start = baseStart || projConfig.startDate;
+    let end = projConfig.endDate;
+    if (preset === 'today') end = start;
+    else if (preset === '1w') end = addDaysIso(start, 6);
+    else if (preset === '2w') end = addDaysIso(start, 13);
+    else if (preset === 'month_end') end = getEndOfMonthIso(start);
+    else if (preset === '4w') end = addDaysIso(start, 27);
+    else if (preset === '8w') end = addDaysIso(start, 55);
+
+    const sMs = new Date(`${start}T12:00:00`).getTime();
+    const eMs = new Date(`${end}T12:00:00`).getTime();
+    const spanDays = Math.max(1, Math.round((eMs - sMs) / 86400000) + 1);
+    const weeks = Math.max(1, Math.min(12, Math.ceil(spanDays / 7)));
+    setProjConfig(prev => ({ ...prev, startDate: start, endDate: end, durationPreset: preset, weeks }));
+  };
+
+  const countRangeMatches = (startStr: string, endStr: string, days: number[]): number => {
+    const s = new Date(`${startStr}T12:00:00`);
+    const e = new Date(`${endStr}T12:00:00`);
+    if (isNaN(s.getTime()) || isNaN(e.getTime()) || e < s || days.length === 0) return 0;
+    const set = new Set(days);
+    const cur = new Date(s);
+    let count = 0;
+    let guard = 0;
+    while (cur <= e && guard < 180) {
+      guard++;
+      if (set.has(cur.getDay())) count++;
+      cur.setDate(cur.getDate() + 1);
+    }
+    return count;
+  };
+
+  const getEffectiveDaysForPerson = (personId: string): number[] => {
+    return projConfig.perAthleteDays[personId] ?? projConfig.days;
+  };
+
+  const togglePersonDay = (personId: string, dayId: number) => {
+    setProjConfig(prev => {
+      const current = prev.perAthleteDays[personId] ?? prev.days;
+      const next = current.includes(dayId) ? current.filter(d => d !== dayId) : [...current, dayId];
+      return {
+        ...prev,
+        perAthleteDays: { ...prev.perAthleteDays, [personId]: next }
+      };
+    });
+  };
+
   const handleCreateMesocycle = async () => {
-      if (!assignTarget || selectedAthleteIds.length === 0 || projConfig.days.length === 0) {
-          setErrorMsg("Selecciona al menos un atleta, días de la semana y plantilla.");
+      if (!assignTarget || selectedAthleteIds.length === 0) {
+          setErrorMsg("Selecciona al menos una persona (atleta o coach).");
+          setTimeout(() => setErrorMsg(null), 3500);
+          return;
+      }
+      const missingDays = selectedAthleteIds.some(id => getEffectiveDaysForPerson(id).length === 0);
+      if (missingDays) {
+          setErrorMsg("Selecciona al menos un día semanal (general o por persona).");
           setTimeout(() => setErrorMsg(null), 3500);
           return;
       }
       
       for (const athleteId of selectedAthleteIds) {
+          const personDays = getEffectiveDaysForPerson(athleteId);
           const mesocycleSessions = storageService.cloneWithProgression(
               assignTarget, 
               athleteId,
@@ -301,48 +378,78 @@ export const WorkoutManager: React.FC = () => {
           }
 
           mesocycleSessions.forEach((session, weekIdx) => {
-              calendarService.projectMesocycle(
-                  session, 
-                  { id: athleteId } as any, 
-                  projConfig.days, 
-                  projConfig.startDate,
-                  1, 
-                  undefined,
-                  weekIdx * 7
+              const weekStart = addDaysIso(projConfig.startDate, weekIdx * 7);
+              const weekEnd = addDaysIso(weekStart, 6) < projConfig.endDate ? addDaysIso(weekStart, 6) : projConfig.endDate;
+              calendarService.projectDateRange(
+                  session,
+                  { id: athleteId } as any,
+                  personDays,
+                  weekStart,
+                  weekEnd
               );
           });
       }
 
       await refreshData();
-      notify(`✅ Mesociclo de ${projConfig.weeks} semanas desplegado para ${selectedAthleteIds.length} atleta(s).`);
+      notify(`✅ Mesociclo (${projConfig.startDate} → ${projConfig.endDate}) desplegado para ${selectedAthleteIds.length} persona(s).`);
       setView('list');
       setSelectedAthleteIds([]);
   };
 
   const handleAssignDirect = async () => {
-      if (!assignTarget || selectedAthleteIds.length === 0 || projConfig.days.length === 0) {
-          setErrorMsg("Selecciona al menos un atleta y un día de la semana.");
+      if (!assignTarget || selectedAthleteIds.length === 0) {
+          setErrorMsg("Selecciona al menos un atleta o coach.");
           setTimeout(() => setErrorMsg(null), 3500);
           return;
       }
-      
-      for (const athleteId of selectedAthleteIds) {
-          const instance: Workout = JSON.parse(JSON.stringify(assignTarget));
-          instance.id = `direct-${athleteId}-${Date.now()}`;
-          instance.assignedTo = athleteId;
-          instance.isTemplate = false;
-          
-          await storageService.saveTemplate(instance);
-          calendarService.projectMesocycle(
-              instance, 
-              { id: athleteId } as any, 
-              projConfig.days, 
-              projConfig.startDate, 
-              projConfig.weeks
-          );
+      if (projConfig.useCalendar) {
+          const hasAnyInvalid = selectedAthleteIds.some(id => countRangeMatches(projConfig.startDate, projConfig.endDate, getEffectiveDaysForPerson(id)) === 0);
+          if (hasAnyInvalid) {
+              setErrorMsg("Elige al menos un día semanal que coincida dentro del rango de fechas.");
+              setTimeout(() => setErrorMsg(null), 3500);
+              return;
+          }
       }
       
-      notify(`✅ Rutina asignada y sincronizada para ${selectedAthleteIds.length} atleta(s).`);
+      let totalScheduled = 0;
+      for (const athleteId of selectedAthleteIds) {
+          const instance: Workout = JSON.parse(JSON.stringify(assignTarget));
+          instance.id = `direct-${athleteId}-${Date.now()}-${Math.floor(Math.random() * 100)}`;
+          instance.assignedTo = athleteId;
+          instance.isTemplate = false;
+          if (!projConfig.useCalendar) {
+            instance.scheduledDate = projConfig.startDate;
+          }
+          
+          await storageService.saveTemplate(instance);
+          if (projConfig.useCalendar) {
+            const personDays = getEffectiveDaysForPerson(athleteId);
+            const res = calendarService.projectDateRange(
+                instance, 
+                { id: athleteId } as any, 
+                personDays,
+                projConfig.startDate, 
+                projConfig.endDate
+            );
+            totalScheduled += res.added;
+          } else {
+            // Asignación directa de 1 solo día sin propagación multi-semana
+            const res = calendarService.projectDateRange(
+                instance,
+                { id: athleteId } as any,
+                [new Date(`${projConfig.startDate}T12:00:00`).getDay()],
+                projConfig.startDate,
+                projConfig.startDate
+            );
+            totalScheduled += res.added;
+          }
+      }
+      
+      notify(
+        projConfig.useCalendar
+          ? `✅ Propagada a ${selectedAthleteIds.length} persona(s) · ${totalScheduled} sesiones del ${projConfig.startDate} al ${projConfig.endDate}.`
+          : `⚡ Asignada para el día ${projConfig.startDate} a ${selectedAthleteIds.length} persona(s).`
+      );
       await refreshData();
       setView('list');
       setSelectedAthleteIds([]);
@@ -789,8 +896,8 @@ export const WorkoutManager: React.FC = () => {
                                   <button onClick={() => { setIsViewOnly(true); setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/30 text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Modo Visualización (Solo Lectura)">👁️ Ver</button>
                                   <button onClick={() => { setIsViewOnly(false); setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white text-white hover:text-black text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Editar">✎ Editar</button>
                                   <button onClick={() => handleDuplicateTemplate(tpl)} className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 text-white/70 hover:text-white text-[10px] font-black uppercase tracking-wider border border-white/10 transition-all min-h-[42px]" title="Duplicar">📑 Clonar</button>
-                                  <button onClick={() => {setAssignTarget(tpl); setView('meso');}} className="px-3.5 py-2.5 rounded-xl bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-blue-500/30 transition-all min-h-[42px]">🏗 Meso</button>
-                                  <button onClick={() => {setAssignTarget(tpl); setView('assign');}} className="px-3.5 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 transition-all min-h-[42px]">📅 Asignar</button>
+                                  <button onClick={() => { setProjConfig(p => ({ ...p, perAthleteDays: {}, useCalendar: true })); setAssignTarget(tpl); setView('meso'); }} className="px-3.5 py-2.5 rounded-xl bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-blue-500/30 transition-all min-h-[42px]">🏗 Meso</button>
+                                  <button onClick={() => { setProjConfig(p => ({ ...p, perAthleteDays: {} })); setAssignTarget(tpl); setView('assign'); }} className="px-3.5 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 transition-all min-h-[42px]">📅 Asignar</button>
                                   <button onClick={() => setConfirmDeleteId(tpl.id)} className="px-3 py-2.5 rounded-xl bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white text-[10px] font-black uppercase border border-red-500/20 transition-all min-h-[42px]" title="Eliminar">🗑</button>
                                 </>
                               )}
@@ -834,28 +941,68 @@ export const WorkoutManager: React.FC = () => {
        )}
 
        {(view === 'assign' || view === 'meso') && assignTarget && (
-         <div className="animate-in zoom-in-95 max-w-xl mx-auto bg-[#0F0F11] border border-white/10 p-8 md:p-10 rounded-[40px] shadow-2xl">
-            <h2 className="text-2xl md:text-3xl font-black uppercase italic mb-2 tracking-tighter">{view === 'meso' ? 'Planificador de Mesociclo' : 'Asignar Rutina a Atletas'}</h2>
+         <div className="animate-in zoom-in-95 max-w-2xl mx-auto bg-[#0F0F11] border border-white/10 p-6 md:p-9 rounded-[36px] shadow-2xl">
+            <h2 className="text-2xl md:text-3xl font-black uppercase italic mb-1 tracking-tighter">
+              {view === 'meso' ? 'Planificador de Mesociclo' : 'Asignar / Propagar Rutina'}
+            </h2>
             <p className="text-xs text-cyan-400 font-bold mb-6">Rutina: {assignTarget.name}</p>
             <div className="space-y-6">
                <div className="space-y-3">
-                   <div className="flex justify-between items-center">
-                       <label className="text-[9px] font-black uppercase text-white/40 tracking-widest">Atletas Objetivo</label>
+                   <div className="flex flex-wrap justify-between items-center gap-2">
+                       <label className="text-[9px] font-black uppercase text-white/40 tracking-widest">
+                         Personas Objetivo (Atletas, Coaches y Dueños)
+                       </label>
                        <div className="flex gap-2">
-                           <button type="button" onClick={() => setSelectedAthleteIds(athletes.map(a => a.id))} className="text-[9px] font-black text-red-400 uppercase tracking-wider bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/20 hover:bg-red-500 hover:text-white transition-all">Todos</button>
+                           <button
+                             type="button"
+                             onClick={() => {
+                               const visibleIds = athletes
+                                 .filter(a => {
+                                   if (assignRoleFilter === 'athletes' && (a.role === 'coach' || a.role === 'owner')) return false;
+                                   if (assignRoleFilter === 'staff' && a.role !== 'coach' && a.role !== 'owner') return false;
+                                   const q = athleteSearch.trim().toLowerCase();
+                                   return !q || a.name.toLowerCase().includes(q) || (a.username || '').toLowerCase().includes(q);
+                                 })
+                                 .map(a => a.id);
+                               setSelectedAthleteIds(prev => Array.from(new Set([...prev, ...visibleIds])));
+                             }}
+                             className="text-[9px] font-black text-red-400 uppercase tracking-wider bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/20 hover:bg-red-500 hover:text-white transition-all"
+                           >
+                             Todos
+                           </button>
                            <button type="button" onClick={() => setSelectedAthleteIds([])} className="text-[9px] font-black text-white/50 uppercase tracking-wider bg-white/5 px-3 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 transition-all">Ninguno</button>
                        </div>
+                   </div>
+                   <div className="flex flex-wrap gap-1.5">
+                     {[
+                       { id: 'all', label: 'Todos' },
+                       { id: 'athletes', label: 'Atletas' },
+                       { id: 'staff', label: '🛡️ Coaches & Dueños' }
+                     ].map(tab => (
+                       <button
+                         key={tab.id}
+                         type="button"
+                         onClick={() => setAssignRoleFilter(tab.id as any)}
+                         className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                           assignRoleFilter === tab.id ? 'bg-white text-black' : 'bg-white/5 text-white/55 hover:text-white'
+                         }`}
+                       >
+                         {tab.label}
+                       </button>
+                     ))}
                    </div>
                    <input
                      type="text"
                      value={athleteSearch}
                      onChange={e => setAthleteSearch(e.target.value)}
-                     placeholder="🔍 Buscar atleta por nombre o @usuario..."
+                     placeholder="🔍 Buscar atleta, coach o @usuario..."
                      className="w-full bg-black border border-white/10 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-xs font-bold text-white placeholder-white/30 outline-none"
                    />
-                   <div className="bg-black border border-white/10 rounded-3xl p-4 max-h-52 overflow-y-auto custom-scrollbar space-y-2">
+                   <div className="bg-black border border-white/10 rounded-3xl p-3.5 max-h-52 overflow-y-auto custom-scrollbar space-y-2">
                        {athletes
                          .filter(a => {
+                           if (assignRoleFilter === 'athletes' && (a.role === 'coach' || a.role === 'owner')) return false;
+                           if (assignRoleFilter === 'staff' && a.role !== 'coach' && a.role !== 'owner') return false;
                            const q = athleteSearch.trim().toLowerCase();
                            if (!q) return true;
                            return a.name.toLowerCase().includes(q) || (a.username || '').toLowerCase().includes(q);
@@ -869,7 +1016,15 @@ export const WorkoutManager: React.FC = () => {
                                    className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all ${isSelected ? 'bg-red-600/15 border-red-600/50 text-white' : 'bg-white/[0.02] border-transparent hover:bg-white/5 text-white/60'}`}
                                >
                                    <div className="min-w-0 pr-2">
-                                     <span className="text-xs font-bold uppercase block truncate">{a.name}</span>
+                                     <div className="flex items-center gap-2 flex-wrap">
+                                       <span className="text-xs font-bold uppercase truncate">{a.name}</span>
+                                       {a.role === 'owner' && (
+                                         <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[8px] font-black uppercase">👑 Dueño</span>
+                                       )}
+                                       {a.role === 'coach' && (
+                                         <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[8px] font-black uppercase">🛡️ Coach</span>
+                                       )}
+                                     </div>
                                      <span className="text-[10px] font-mono text-cyan-400/80">
                                        @{a.username || a.email.split('@')[0]} {a.isUnlimited ? '· ∞ Sin Corte' : ''} {a.isActive === false ? '· PAUSADO' : ''}
                                      </span>
@@ -882,40 +1037,189 @@ export const WorkoutManager: React.FC = () => {
                        })}
                    </div>
                </div>
-               
-               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                 <div className="space-y-2">
-                   <label className="text-[9px] font-black uppercase text-white/40 tracking-widest block">Fecha de Inicio</label>
-                   <input type="date" value={projConfig.startDate} onChange={e => setProjConfig({...projConfig, startDate: e.target.value})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white" />
-                 </div>
-                 <div className="space-y-2">
-                   <label className="text-[9px] font-black uppercase text-white/40 tracking-widest block">Duración (Semanas)</label>
-                   <input type="number" min={1} max={12} value={projConfig.weeks} onChange={e => setProjConfig({...projConfig, weeks: parseInt(e.target.value) || 1})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white" />
-                 </div>
-               </div>
 
-               <div className="space-y-3">
-                   <label className="text-[9px] font-black uppercase text-white/40 tracking-widest block">Días Semanales</label>
-                   <div className="flex justify-between gap-2">
-                       {WEEK_DAYS.map(d => (
-                           <button key={d.id} onClick={() => toggleDay(d.id)} className={`w-12 h-12 rounded-xl text-[10px] font-black transition-all ${projConfig.days.includes(d.id) ? 'bg-red-600 text-white shadow-lg' : 'bg-white/5 text-white/40'}`}>
-                               {d.label}
-                           </button>
+               {view === 'assign' && (
+                 <div className="grid grid-cols-2 gap-2 bg-black/60 border border-white/10 p-1.5 rounded-2xl">
+                   <button
+                     type="button"
+                     onClick={() => setProjConfig(p => ({ ...p, useCalendar: true }))}
+                     className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                       projConfig.useCalendar ? 'bg-cyan-500 text-black' : 'text-white/55 hover:text-white'
+                     }`}
+                   >
+                     📅 Propagar en Calendario
+                   </button>
+                   <button
+                     type="button"
+                     onClick={() => setProjConfig(p => ({ ...p, useCalendar: false }))}
+                     className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                       !projConfig.useCalendar ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
+                     }`}
+                   >
+                     ⚡ Solo Hoy (1 Día)
+                   </button>
+                 </div>
+               )}
+
+               {(!projConfig.useCalendar && view === 'assign') ? (
+                 <div className="space-y-2 bg-black/40 border border-white/10 rounded-2xl p-4">
+                   <label className="text-[9px] font-black uppercase text-white/45 tracking-widest block">Fecha única de aplicación</label>
+                   <input
+                     type="date"
+                     value={projConfig.startDate}
+                     onChange={e => setProjConfig(prev => ({ ...prev, startDate: e.target.value, endDate: e.target.value }))}
+                     className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white"
+                   />
+                   <p className="text-[11px] text-white/50">Se asigna únicamente ese día sin propagar semanas en el calendario.</p>
+                 </div>
+               ) : (
+                 <>
+                   {/* DURACIÓN EXPLÍCITA: PRESETS + RANGO DE FECHAS */}
+                   <div className="space-y-3 bg-black/40 border border-white/10 rounded-2xl p-4">
+                     <label className="text-[9px] font-black uppercase text-white/45 tracking-widest block">
+                       ¿Por cuánto tiempo aplica? (Vigencia en Calendario)
+                     </label>
+                     <div className="flex flex-wrap gap-1.5">
+                       {[
+                         { id: '1w', label: '1 Semana' },
+                         { id: '2w', label: '2 Semanas' },
+                         { id: 'month_end', label: '📆 Resto de este Mes' },
+                         { id: '4w', label: '4 Semanas (1 Mes)' },
+                         { id: '8w', label: '8 Semanas' }
+                       ].map(opt => (
+                         <button
+                           key={opt.id}
+                           type="button"
+                           onClick={() => applyDurationPreset(opt.id as any)}
+                           className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all ${
+                             projConfig.durationPreset === opt.id
+                               ? 'bg-cyan-500 text-black border-cyan-400'
+                               : 'bg-white/5 text-white/65 border-white/10 hover:text-white'
+                           }`}
+                         >
+                           {opt.label}
+                         </button>
                        ))}
+                     </div>
+                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                       <div className="space-y-1.5">
+                         <label className="text-[9px] font-black uppercase text-white/40 tracking-widest block">Desde (Inicio)</label>
+                         <input
+                           type="date"
+                           value={projConfig.startDate}
+                           onChange={e => applyDurationPreset(projConfig.durationPreset, e.target.value)}
+                           className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white"
+                         />
+                       </div>
+                       <div className="space-y-1.5">
+                         <label className="text-[9px] font-black uppercase text-white/40 tracking-widest block">Hasta (Fecha Límite)</label>
+                         <input
+                           type="date"
+                           min={projConfig.startDate}
+                           value={projConfig.endDate}
+                           onChange={e => {
+                             const nextEnd = e.target.value < projConfig.startDate ? projConfig.startDate : e.target.value;
+                             const sMs = new Date(`${projConfig.startDate}T12:00:00`).getTime();
+                             const eMs = new Date(`${nextEnd}T12:00:00`).getTime();
+                             const spanDays = Math.max(1, Math.round((eMs - sMs) / 86400000) + 1);
+                             const weeks = Math.max(1, Math.min(12, Math.ceil(spanDays / 7)));
+                             setProjConfig(prev => ({ ...prev, endDate: nextEnd, durationPreset: 'custom', weeks }));
+                           }}
+                           className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white"
+                         />
+                       </div>
+                     </div>
                    </div>
-               </div>
+
+                   {/* DÍAS GENERALES */}
+                   <div className="space-y-2.5">
+                       <div className="flex items-center justify-between gap-2">
+                         <label className="text-[9px] font-black uppercase text-white/40 tracking-widest">
+                           Días Generales (Aplican a todos por defecto)
+                         </label>
+                         <span className="text-[10px] font-bold text-cyan-300 tabular-nums">
+                           ~{countRangeMatches(projConfig.startDate, projConfig.endDate, projConfig.days)} sesiones/persona
+                         </span>
+                       </div>
+                       <div className="flex justify-between gap-1.5">
+                           {WEEK_DAYS.map(d => (
+                               <button key={d.id} type="button" onClick={() => toggleDay(d.id)} className={`flex-1 h-11 rounded-xl text-[11px] font-black transition-all ${projConfig.days.includes(d.id) ? 'bg-red-600 text-white shadow-lg' : 'bg-white/5 text-white/40 hover:text-white'}`}>
+                                   {d.label}
+                               </button>
+                           ))}
+                       </div>
+                   </div>
+
+                   {/* AJUSTE OPCIONAL POR PERSONA */}
+                   {selectedAthleteIds.length > 0 && (
+                     <div className="space-y-2.5 bg-black/40 border border-white/10 rounded-2xl p-4">
+                       <div className="flex items-center justify-between gap-2">
+                         <span className="text-[9px] font-black uppercase tracking-widest text-white/50">
+                           Ajuste Individual por Persona (Opcional)
+                         </span>
+                         {Object.keys(projConfig.perAthleteDays).length > 0 && (
+                           <button
+                             type="button"
+                             onClick={() => setProjConfig(p => ({ ...p, perAthleteDays: {} }))}
+                             className="text-[9px] font-black uppercase text-cyan-400 hover:text-white"
+                           >
+                             ↺ Usar generales en todos
+                           </button>
+                         )}
+                       </div>
+                       <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-1">
+                         {selectedAthleteIds.map(id => {
+                           const person = athletes.find(a => a.id === id);
+                           if (!person) return null;
+                           const customDays = projConfig.perAthleteDays[id];
+                           const effectiveDays = customDays ?? projConfig.days;
+                           const personCount = countRangeMatches(projConfig.startDate, projConfig.endDate, effectiveDays);
+                           return (
+                             <div key={id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2">
+                               <div className="min-w-0">
+                                 <p className="text-[11px] font-black text-white truncate">
+                                   {person.name} {customDays ? <span className="text-amber-300 text-[9px]">(Personalizado)</span> : <span className="text-white/40 text-[9px]">(General)</span>}
+                                 </p>
+                                 <p className="text-[9px] text-cyan-300 font-bold">{personCount} sesiones en rango</p>
+                               </div>
+                               <div className="flex items-center gap-1 shrink-0">
+                                 {WEEK_DAYS.map(d => (
+                                   <button
+                                     key={d.id}
+                                     type="button"
+                                     onClick={() => togglePersonDay(id, d.id)}
+                                     className={`w-7 h-7 rounded-lg text-[9px] font-black transition-all ${
+                                       effectiveDays.includes(d.id) ? 'bg-cyan-500 text-black' : 'bg-white/5 text-white/35 hover:text-white'
+                                     }`}
+                                   >
+                                     {d.label}
+                                   </button>
+                                 ))}
+                               </div>
+                             </div>
+                           );
+                         })}
+                       </div>
+                     </div>
+                   )}
+                 </>
+               )}
 
                {view === 'meso' && (
                  <div className="grid grid-cols-1 gap-3">
                    <div>
-                     <label className="text-[9px] font-black uppercase text-white/40 block mb-1">Sobrecarga Progresiva (+KG por semana)</label>
+                     <label className="text-[9px] font-black uppercase text-white/40 block mb-1">Sobrecarga Progresiva (+KG por semana · {projConfig.weeks} sem.)</label>
                      <input type="number" step="0.5" value={projConfig.incWeight} onChange={e => setProjConfig({...projConfig, incWeight: parseFloat(e.target.value) || 0})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white" />
                    </div>
                  </div>
                )}
 
-               <button onClick={view === 'meso' ? handleCreateMesocycle : handleAssignDirect} className="w-full py-5 bg-red-600 rounded-2xl font-black uppercase tracking-[0.3em] text-[10px] shadow-xl hover:bg-red-500 transition-all">
-                   {view === 'meso' ? 'GENERAR MESOCICLO' : 'ASIGNAR AL CALENDARIO'}
+               <button onClick={view === 'meso' ? handleCreateMesocycle : handleAssignDirect} className="w-full py-5 bg-red-600 rounded-2xl font-black uppercase tracking-[0.25em] text-[10px] shadow-xl hover:bg-red-500 transition-all">
+                   {view === 'meso'
+                     ? `GENERAR MESOCICLO (${projConfig.startDate} → ${projConfig.endDate})`
+                     : projConfig.useCalendar
+                     ? `PROPAGAR EN CALENDARIO (${selectedAthleteIds.length})`
+                     : `ASIGNAR SOLO HOY (${selectedAthleteIds.length})`}
                </button>
             </div>
          </div>

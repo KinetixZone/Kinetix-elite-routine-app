@@ -200,6 +200,66 @@ class CalendarService {
       return count;
   }
 
+  projectDateRange(
+    template: Workout,
+    user: User,
+    days: number[],
+    startStr: string,
+    endStr: string,
+    location?: string
+  ): { success: boolean; added: number; message: string } {
+    let events = this.getEvents();
+    const pushed: CalendarEvent[] = [];
+    const replacedIds: string[] = [];
+    const startDate = new Date(`${startStr}T12:00:00`);
+    const endDate = new Date(`${endStr}T12:00:00`);
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime()) || endDate < startDate || days.length === 0) {
+      return { success: false, added: 0, message: 'Rango de fechas inválido' };
+    }
+
+    const daySet = new Set(days);
+    const eventTitle = template.publicTitle || template.name;
+    let added = 0;
+
+    const cursor = new Date(startDate);
+    let safety = 0;
+    while (cursor <= endDate && safety < 180) {
+      safety++;
+      if (daySet.has(cursor.getDay())) {
+        const dateStr = this.getLocalDateStr(cursor);
+        events = events.filter(e => {
+          const sameDayAthlete = e.start.startsWith(dateStr) && e.athleteIds.includes(user.id) && e.type === 'workout';
+          if (sameDayAthlete) replacedIds.push(e.id);
+          return !sameDayAthlete;
+        });
+
+        const newEvt: CalendarEvent = {
+          id: `meso-${user.id}-${dateStr}-${template.id}`,
+          type: 'workout',
+          title: eventTitle,
+          start: `${dateStr}T12:00:00`,
+          end: `${dateStr}T13:00:00`,
+          allDay: true,
+          coachId: 'jorge',
+          athleteIds: [user.id],
+          workoutTemplateId: template.id,
+          location
+        };
+        events.push(newEvt);
+        pushed.push(newEvt);
+        added++;
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
+    if (isSupabaseConfigured && replacedIds.length > 0) {
+      supabase.from('kinetix_calendar').delete().in('id', replacedIds).then(() => {});
+    }
+    this.pushEventsToCloud(pushed);
+    return { success: true, added, message: 'Proyección exitosa' };
+  }
+
   projectMesocycle(template: Workout, user: User, days: number[], startStr: string, weeks: number, location?: string, offsetDays: number = 0): any {
       let events = this.getEvents();
       const pushed: CalendarEvent[] = [];

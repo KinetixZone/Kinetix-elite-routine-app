@@ -295,8 +295,13 @@ const App: React.FC = () => {
           return;
         }
       }
-      setCurrentWorkout(workout);
-      setView('tracker');
+      if (user?.role === 'client') {
+        setCurrentWorkout(workout);
+        setView('tracker');
+      } else {
+        setCurrentWorkout(workout);
+        navigateTo('tracker');
+      }
   };
 
   const handleFinishWorkout = async (progress: ProgressState) => {
@@ -309,7 +314,8 @@ const App: React.FC = () => {
     await storageService.saveSessionLogs(enrichedLogs);
     await storageService.markSessionComplete(currentWorkout.id, user?.id, progress.sessionFeedback);
     await refreshWorkoutContext();
-    setView(user?.role === 'client' ? 'athlete_home' : 'home');
+    const cameFromAthleteHome = navHistory[navHistory.length - 1] === 'athlete_home';
+    setView(user?.role === 'client' || cameFromAthleteHome ? 'athlete_home' : 'home');
   };
 
   if (isLoading) return (
@@ -334,7 +340,7 @@ const App: React.FC = () => {
 
   if (!user) return <AuthScreen onLoginSuccess={handleLoginSuccess} />;
 
-  if (user.role === 'client') {
+  if (user.role === 'client' || view === 'athlete_home') {
       return (
         <div className="min-h-screen bg-[#050507] text-white">
             {view === 'tracker' ? (
@@ -347,6 +353,7 @@ const App: React.FC = () => {
                     onStartSession={handleStartSession}
                     onLogout={handleLogout}
                     onUserUpdate={setUser}
+                    onBackToStaff={user.role !== 'client' ? () => navigateTo('home') : undefined}
                 />
             )}
         </div>
@@ -426,6 +433,16 @@ const App: React.FC = () => {
                         <span>💳</span> <span>Pagos</span>
                     </a>
                 )}
+
+                {/* Acceso a la rutina propia del Coach / Dueño */}
+                <button
+                    type="button"
+                    onClick={() => navigateTo('athlete_home')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-950/40 hover:bg-emerald-600 text-emerald-300 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/35 transition-all"
+                    title="Ver y entrenar tu propia rutina asignada"
+                >
+                    <span>🏋️</span> <span>Mi Rutina</span>
+                </button>
 
                 {/* Enlace a App de Cargas, RM & Peso */}
                 <a 
