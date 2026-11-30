@@ -340,11 +340,16 @@ const App: React.FC = () => {
 
   if (!user) return <AuthScreen onLoginSuccess={handleLoginSuccess} />;
 
-  if (user.role === 'client' || view === 'athlete_home') {
+  if (user.role === 'client' || view === 'athlete_home' || view === 'tracker') {
       return (
         <div className="min-h-screen bg-[#050507] text-white">
             {view === 'tracker' ? (
-                <LiveTracker workout={currentWorkout} user={user} onFinish={handleFinishWorkout} onExit={() => setView('athlete_home')} />
+                <LiveTracker
+                  workout={currentWorkout}
+                  user={user}
+                  onFinish={handleFinishWorkout}
+                  onExit={() => navigateTo('athlete_home')}
+                />
             ) : (
                 <AthleteHome 
                     user={user} 
@@ -474,10 +479,10 @@ const App: React.FC = () => {
             </div>
         </header>
 
-        <nav className="fixed bottom-3 md:bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-1rem)] max-w-xl bg-[#0F0F11]/95 backdrop-blur-3xl border border-white/15 px-2 sm:px-5 py-2.5 md:py-3.5 rounded-3xl flex items-center justify-around gap-1 z-[500] shadow-[0_20px_50px_rgba(0,0,0,0.85)]">
+        <nav className="fixed bottom-3 md:bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-1rem)] max-w-2xl bg-[#0F0F11]/95 backdrop-blur-3xl border border-white/15 px-1.5 sm:px-5 py-2.5 md:py-3.5 rounded-3xl flex items-center justify-around gap-0.5 sm:gap-1 z-[500] shadow-[0_20px_50px_rgba(0,0,0,0.85)]">
             <button onClick={() => navigateTo('home')} className={`flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'home' ? 'text-red-500 bg-red-500/10' : 'text-white/55 hover:text-white'}`}>
                 <span className="text-base md:text-xl">📊</span>
-                <span className="text-[9px] font-black uppercase tracking-wide">Inicio</span>
+                <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wide">Inicio</span>
             </button>
             <button onClick={() => navigateTo('crm')} className={`relative flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'crm' ? 'text-red-500 bg-red-500/10' : 'text-white/55 hover:text-white'}`}>
                 <span className="relative text-base md:text-xl">
@@ -491,26 +496,29 @@ const App: React.FC = () => {
                     </span>
                   )}
                 </span>
-                <span className="text-[9px] font-black uppercase tracking-wide">Atletas</span>
+                <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wide">Atletas</span>
             </button>
             <button onClick={() => navigateTo('manager')} className={`flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'manager' ? 'text-red-500 bg-red-500/10' : 'text-white/55 hover:text-white'}`}>
                 <span className="text-base md:text-xl">📐</span>
-                <span className="text-[9px] font-black uppercase tracking-wide">Rutinas</span>
+                <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wide">Rutinas</span>
             </button>
             <button onClick={() => navigateTo('library')} className={`flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'library' ? 'text-cyan-400 bg-cyan-500/10' : 'text-white/55 hover:text-white'}`}>
                 <span className="text-base md:text-xl">📚</span>
-                <span className="text-[9px] font-black uppercase tracking-wide">Ejercicios</span>
+                <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wide">Ejercicios</span>
+            </button>
+            <button onClick={() => navigateTo('athlete_home')} className={`flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all text-emerald-300 hover:bg-emerald-500/10`}>
+                <span className="text-base md:text-xl">🏋️</span>
+                <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wide whitespace-nowrap">Mi Rutina</span>
             </button>
             {(user.role === 'admin' || user.role === 'owner') && (
                 <button onClick={() => navigateTo('admin_dashboard')} className={`flex-1 flex flex-col items-center gap-0.5 py-1 rounded-2xl transition-all ${view === 'admin_dashboard' ? 'text-blue-400 bg-blue-500/10' : 'text-white/55 hover:text-white'}`}>
                     <span className="text-base md:text-xl">⚙️</span>
-                    <span className="text-[9px] font-black uppercase tracking-wide">Sistema</span>
+                    <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-wide">Sistema</span>
                 </button>
             )}
         </nav>
 
         <main className="animate-in fade-in duration-500">
-            {view === 'tracker' && <LiveTracker workout={currentWorkout} user={user} onFinish={handleFinishWorkout} onExit={goBack} />}
             {view === 'home' && <CoachHome onViewChange={navigateTo} currentUser={user} />}
             {view === 'crm' && <AthleteCRM onSwitchUser={refreshWorkoutContext} currentUser={user} onCurrentUserUpdate={setUser} />}
             {view === 'library' && <ExerciseLibrary onBack={goBack} />}

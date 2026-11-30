@@ -50,6 +50,7 @@ export const WorkoutManager: React.FC = () => {
       days: [1, 3, 5] as number[],
       perAthleteDays: {} as Record<string, number[]>,
       useCalendar: true,
+      preserveExisting: false,
       incWeight: 2.5,
       incReps: 0
     };
@@ -350,6 +351,46 @@ export const WorkoutManager: React.FC = () => {
     });
   };
 
+  const countConflictsForSelection = (): number => {
+    if (selectedAthleteIds.length === 0 || (!projConfig.useCalendar && view === 'assign')) return 0;
+    const events = calendarService.getEvents();
+    const s = new Date(`${projConfig.startDate}T12:00:00`);
+    const e = new Date(`${projConfig.endDate}T12:00:00`);
+    if (isNaN(s.getTime()) || isNaN(e.getTime()) || e < s) return 0;
+    let conflicts = 0;
+    for (const aid of selectedAthleteIds) {
+      const daySet = new Set(getEffectiveDaysForPerson(aid));
+      if (daySet.size === 0) continue;
+      const cur = new Date(s);
+      let guard = 0;
+      while (cur <= e && guard < 180) {
+        guard++;
+        if (daySet.has(cur.getDay())) {
+          const dIso = calendarService.getLocalDateStr(cur);
+          if (events.some(ev => ev.type === 'workout' && ev.start.startsWith(dIso) && ev.athleteIds.includes(aid))) {
+            conflicts++;
+          }
+        }
+        cur.setDate(cur.getDate() + 1);
+      }
+    }
+    return conflicts;
+  };
+
+  const openAssignOrMeso = (tpl: Workout, targetView: 'assign' | 'meso') => {
+    const today = getTodayStr();
+    setProjConfig(prev => ({
+      ...prev,
+      startDate: today,
+      endDate: getEndOfMonthIso(today),
+      durationPreset: 'month_end',
+      perAthleteDays: {},
+      useCalendar: true
+    }));
+    setAssignTarget(tpl);
+    setView(targetView);
+  };
+
   const handleCreateMesocycle = async () => {
       if (!assignTarget || selectedAthleteIds.length === 0) {
           setErrorMsg("Selecciona al menos una persona (atleta o coach).");
@@ -385,7 +426,9 @@ export const WorkoutManager: React.FC = () => {
                   { id: athleteId } as any,
                   personDays,
                   weekStart,
-                  weekEnd
+                  weekEnd,
+                  undefined,
+                  { preserveExisting: projConfig.preserveExisting }
               );
           });
       }
@@ -412,9 +455,10 @@ export const WorkoutManager: React.FC = () => {
       }
       
       let totalScheduled = 0;
+      let totalSkipped = 0;
       for (const athleteId of selectedAthleteIds) {
           const instance: Workout = JSON.parse(JSON.stringify(assignTarget));
-          instance.id = `direct-${athleteId}-${Date.now()}-${Math.floor(Math.random() * 100)}`;
+          instance.id = `direct-${athleteId}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
           instance.assignedTo = athleteId;
           instance.isTemplate = false;
           if (!projConfig.useCalendar) {
@@ -429,9 +473,12 @@ export const WorkoutManager: React.FC = () => {
                 { id: athleteId } as any, 
                 personDays,
                 projConfig.startDate, 
-                projConfig.endDate
+                projConfig.endDate,
+                undefined,
+                { preserveExisting: projConfig.preserveExisting }
             );
             totalScheduled += res.added;
+            totalSkipped += res.skipped;
           } else {
             // Asignación directa de 1 solo día sin propagación multi-semana
             const res = calendarService.projectDateRange(
@@ -439,15 +486,18 @@ export const WorkoutManager: React.FC = () => {
                 { id: athleteId } as any,
                 [new Date(`${projConfig.startDate}T12:00:00`).getDay()],
                 projConfig.startDate,
-                projConfig.startDate
+                projConfig.startDate,
+                undefined,
+                { preserveExisting: projConfig.preserveExisting }
             );
             totalScheduled += res.added;
+            totalSkipped += res.skipped;
           }
       }
       
       notify(
         projConfig.useCalendar
-          ? `✅ Propagada a ${selectedAthleteIds.length} persona(s) · ${totalScheduled} sesiones del ${projConfig.startDate} al ${projConfig.endDate}.`
+          ? `✅ Propagada a ${selectedAthleteIds.length} persona(s) · ${totalScheduled} sesiones (${projConfig.startDate} → ${projConfig.endDate})${totalSkipped > 0 ? ` · ${totalSkipped} días ocupados respetados` : ''}.`
           : `⚡ Asignada para el día ${projConfig.startDate} a ${selectedAthleteIds.length} persona(s).`
       );
       await refreshData();
@@ -629,8 +679,7 @@ export const WorkoutManager: React.FC = () => {
                     onClick={async () => {
                       await storageService.saveTemplate(editingTemplate);
                       await refreshData();
-                      setAssignTarget(editingTemplate);
-                      setView('assign');
+                      openAssignOrMeso(editingTemplate, 'assign');
                     }}
                     className="px-5 py-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-[10px] font-black uppercase tracking-wider transition-all min-h-[44px]"
                   >
@@ -896,8 +945,8 @@ export const WorkoutManager: React.FC = () => {
                                   <button onClick={() => { setIsViewOnly(true); setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/30 text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Modo Visualización (Solo Lectura)">👁️ Ver</button>
                                   <button onClick={() => { setIsViewOnly(false); setEditorUndoStack([]); setEditingTemplate(JSON.parse(JSON.stringify(tpl))); setView('editor'); }} className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white text-white hover:text-black text-[10px] font-black uppercase tracking-wider transition-all min-h-[42px]" title="Editar">✎ Editar</button>
                                   <button onClick={() => handleDuplicateTemplate(tpl)} className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 text-white/70 hover:text-white text-[10px] font-black uppercase tracking-wider border border-white/10 transition-all min-h-[42px]" title="Duplicar">📑 Clonar</button>
-                                  <button onClick={() => { setProjConfig(p => ({ ...p, perAthleteDays: {}, useCalendar: true })); setAssignTarget(tpl); setView('meso'); }} className="px-3.5 py-2.5 rounded-xl bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-blue-500/30 transition-all min-h-[42px]">🏗 Meso</button>
-                                  <button onClick={() => { setProjConfig(p => ({ ...p, perAthleteDays: {} })); setAssignTarget(tpl); setView('assign'); }} className="px-3.5 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 transition-all min-h-[42px]">📅 Asignar</button>
+                                  <button onClick={() => openAssignOrMeso(tpl, 'meso')} className="px-3.5 py-2.5 rounded-xl bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-blue-500/30 transition-all min-h-[42px]">🏗 Meso</button>
+                                  <button onClick={() => openAssignOrMeso(tpl, 'assign')} className="px-3.5 py-2.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 transition-all min-h-[42px]">📅 Asignar</button>
                                   <button onClick={() => setConfirmDeleteId(tpl.id)} className="px-3 py-2.5 rounded-xl bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white text-[10px] font-black uppercase border border-red-500/20 transition-all min-h-[42px]" title="Eliminar">🗑</button>
                                 </>
                               )}
@@ -1214,6 +1263,34 @@ export const WorkoutManager: React.FC = () => {
                  </div>
                )}
 
+               {selectedAthleteIds.length > 0 && (() => {
+                 const conflictCount = countConflictsForSelection();
+                 return (
+                   <label className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                     conflictCount > 0
+                       ? 'bg-amber-950/25 border-amber-500/35 text-amber-200'
+                       : 'bg-white/[0.03] border-white/10 text-white/70'
+                   }`}>
+                     <input
+                       type="checkbox"
+                       checked={projConfig.preserveExisting}
+                       onChange={e => setProjConfig(p => ({ ...p, preserveExisting: e.target.checked }))}
+                       className="mt-0.5 accent-cyan-400 w-4 h-4 shrink-0"
+                     />
+                     <div className="text-[11px] leading-snug">
+                       <span className="font-black uppercase tracking-wide block text-white">
+                         🛡️ No sobrescribir días que ya tienen rutina
+                       </span>
+                       <span className="text-[10px] opacity-80">
+                         {conflictCount > 0
+                           ? `Detectados ${conflictCount} día(s) ya ocupados en el calendario de tus seleccionados. Si la dejas desmarcada se actualizarán; si la marcas, solo se llenarán los días libres.`
+                           : 'Sin cruces detectados en este rango; útil para proteger rutinas personalizadas previas.'}
+                       </span>
+                     </div>
+                   </label>
+                 );
+               })()}
+
                <button onClick={view === 'meso' ? handleCreateMesocycle : handleAssignDirect} className="w-full py-5 bg-red-600 rounded-2xl font-black uppercase tracking-[0.25em] text-[10px] shadow-xl hover:bg-red-500 transition-all">
                    {view === 'meso'
                      ? `GENERAR MESOCICLO (${projConfig.startDate} → ${projConfig.endDate})`
@@ -1258,7 +1335,7 @@ export const WorkoutManager: React.FC = () => {
              <div className="flex flex-wrap gap-2 shrink-0">
                <button
                  type="button"
-                 onClick={() => { setAssignTarget(editingTemplate); setView('assign'); }}
+                 onClick={() => openAssignOrMeso(editingTemplate, 'assign')}
                  className="px-4 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 text-[10px] font-black uppercase tracking-wider transition-all"
                >
                  📅 Asignar

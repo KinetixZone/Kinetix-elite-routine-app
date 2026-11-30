@@ -253,6 +253,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
       return { exCount, totalSets, estMinutes };
   }, [currentWorkout, isWorkoutEmpty]);
 
+  const isStaff = user.role !== 'client';
+
   const weeklyHorizon = useMemo(() => {
     const todayIso = storageService.getServerTodayIsoSync();
     const today = new Date(`${todayIso}T12:00:00`);
@@ -269,8 +271,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
         const isToday = dateStr === todayIso;
         const isFuture = dateStr > todayIso;
         const isPast = dateStr < todayIso;
-        // Seguridad estricta: días futuros jamás consultan ni revelan rutinas
-        const tplId = (isToday || isPast) ? calendarService.getScheduledSession(d, user.id) : null;
+        // Seguridad estricta: días futuros jamás consultan ni revelan rutinas a clientes
+        const tplId = (isToday || isPast || isStaff) ? calendarService.getScheduledSession(d, user.id) : null;
         const tpl = tplId ? storageService.getWorkoutById(tplId) : undefined;
         const dayLogs = !isFuture
           ? allLogs.filter(l =>
@@ -292,13 +294,14 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
           isToday,
           isFuture,
           isPast,
-          hasSession: isToday ? !!tplId : false,
+          hasSession: (isToday || (isStaff && isFuture)) ? !!tplId : false,
+          scheduledTitle: (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || '') : '',
           isDone: hasLogs,
           focusLabel
         });
     }
     return week;
-  }, [user.id, completionStatus.isDone, weekOffset]);
+  }, [user.id, isStaff, completionStatus.isDone, weekOffset]);
 
   const togglePreferredUnit = (u: 'kg' | 'lbs') => {
     setUnitPref(u);
@@ -489,8 +492,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
                              >
                                <span className="text-[10px] font-bold uppercase">{d.dayName}</span>
                                <span className="text-sm font-black tabular-nums">{d.dayNum}</span>
-                               <span className={`text-[9px] font-bold ${d.isDone ? 'text-emerald-400' : d.isToday && d.hasSession ? 'text-white' : 'text-white/25'}`}>
-                                 {d.isDone ? '✓' : d.isToday && d.hasSession ? 'HOY' : '🔒'}
+                               <span className={`text-[9px] font-bold ${d.isDone ? 'text-emerald-400' : d.isToday && d.hasSession ? 'text-white' : isStaff && d.isFuture && d.hasSession ? 'text-cyan-300' : 'text-white/25'}`}>
+                                 {d.isDone ? '✓' : d.isToday && d.hasSession ? 'HOY' : isStaff && d.isFuture ? (d.hasSession ? 'PLAN' : '—') : '🔒'}
                                </span>
                              </button>
                            );
@@ -504,6 +507,10 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
                             ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Entrenaste ${weeklyHorizon[selectedDayIdx].focusLabel || 'tu sesión'} · Sesión archivada.`
                             : weeklyHorizon[selectedDayIdx].isPast
                             ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Día de descanso / sin registro.`
+                            : isStaff
+                            ? weeklyHorizon[selectedDayIdx].hasSession
+                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 📋 ${weeklyHorizon[selectedDayIdx].scheduledTitle || 'Rutina programada'}`
+                              : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Sin rutina programada.`
                             : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 🔒 Día futuro bloqueado · Tu rutina se desbloquea únicamente el día que corresponde entrenar.`}
                         </span>
                         <button onClick={() => setSelectedDayIdx(null)} className="text-white/40 hover:text-white px-2 shrink-0">✕</button>
@@ -580,20 +587,34 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
                     /* DÍA DE DESCANSO (SIN "CARGAR SESIÓN MANUAL" QUE FILTRABA RUTINAS) */
                     <div className="bg-[#0F0F11] border border-white/10 rounded-3xl p-8 text-center space-y-5">
                         <div className="space-y-2">
-                            <p className="text-xs font-black uppercase tracking-widest text-cyan-400">Recuperación Programada</p>
+                            <p className="text-xs font-black uppercase tracking-widest text-cyan-400">
+                              {isStaff ? 'Calendario Personal Staff' : 'Recuperación Programada'}
+                            </p>
                             <h2 className="text-3xl font-black uppercase italic tracking-tight text-white">Hoy no tienes rutina asignada</h2>
                             <p className="text-xs text-white/60 max-w-md mx-auto leading-relaxed">
-                                Aprovecha para descansar, hidratarte y recuperar tu sistema nervioso. Si estás de viaje o quieres entrenar hoy, pídele tu sesión al Coach Jorge o Leslie.
+                                {isStaff
+                                  ? 'Puedes asignarte rutinas desde "Rutinas → 📅 Asignar" seleccionándote en 🛡️ Coaches & Dueños, o revisar arriba tus próximos días marcados como PLAN.'
+                                  : 'Aprovecha para descansar, hidratarte y recuperar tu sistema nervioso. Si estás de viaje o quieres entrenar hoy, pídele tu sesión al Coach Jorge o Leslie.'}
                             </p>
                         </div>
-                        <a 
-                          href={coachWhatsApp} 
-                          target="_blank" 
-                          rel="noreferrer"
-                          className="inline-flex items-center justify-center gap-2 px-6 py-4 bg-white/10 hover:bg-white hover:text-black text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all"
-                        >
-                          Solicitar Sesión de Hoy al Coach 📲
-                        </a>
+                        {isStaff && onBackToStaff ? (
+                          <button
+                            type="button"
+                            onClick={onBackToStaff}
+                            className="inline-flex items-center justify-center gap-2 px-6 py-4 bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/40 rounded-2xl text-xs font-black uppercase tracking-wider transition-all"
+                          >
+                            ← Volver al Panel Coach
+                          </button>
+                        ) : (
+                          <a 
+                            href={coachWhatsApp} 
+                            target="_blank" 
+                            rel="noreferrer"
+                            className="inline-flex items-center justify-center gap-2 px-6 py-4 bg-white/10 hover:bg-white hover:text-black text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all"
+                          >
+                            Solicitar Sesión de Hoy al Coach 📲
+                          </a>
+                        )}
                     </div>
                  ) : remoteLockDevice ? (
                     /* BLOQUEO ESTRICTO ANTI-COMPARTIR: OTRO DISPOSITIVO TIENE LA SESIÓN ABIERTA EN VIVO */

@@ -1,6 +1,7 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
 import { storageService, AthleteInsight } from '../../services/storageService';
+import { calendarService } from '../../services/calendarService';
 import { User, Workout } from '../../types/kinetix';
 
 export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUser?: User }> = ({ onViewChange, currentUser }) => {
@@ -25,7 +26,8 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
         storageService.fetchServerTodayIso(),
         storageService.syncAthletesFromCloud(),
         storageService.syncLogsFromCloud(),
-        storageService.syncSecurityAuditsFromCloud()
+        storageService.syncSecurityAuditsFromCloud(),
+        calendarService.syncCalendarFromCloud()
       ]);
       if (active) {
         setTemplates(tpls.filter(t => t.isTemplate !== false));
@@ -156,6 +158,24 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
       .slice(0, 3);
   }, [refreshTick]);
 
+  const myPersonalRoutine = useMemo(() => {
+    if (!currentUser?.id) return { todayWorkout: null as Workout | null, upcomingCount: 0, nextDate: '' };
+    const todayIso = storageService.getServerTodayIsoSync();
+    const events = calendarService.getEvents()
+      .filter(e => e.type === 'workout' && e.athleteIds.includes(currentUser.id))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    const todayEvt = events.find(e => e.start.startsWith(todayIso));
+    const todayWorkout = todayEvt?.workoutTemplateId
+      ? storageService.getWorkoutById(todayEvt.workoutTemplateId) || null
+      : null;
+    const futureEvts = events.filter(e => e.start.slice(0, 10) > todayIso);
+    return {
+      todayWorkout,
+      upcomingCount: futureEvts.length,
+      nextDate: futureEvts[0]?.start.slice(0, 10) || ''
+    };
+  }, [currentUser?.id, refreshTick, templates]);
+
   return (
     <div className="pt-6 md:pt-8 pb-28 px-4 md:px-6 max-w-7xl mx-auto min-h-screen animate-in fade-in duration-700">
       
@@ -211,6 +231,36 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
         <button type="button" onClick={() => onViewChange('library')} className="text-left bg-[#0F0F11] border border-white/10 hover:border-emerald-500/40 rounded-3xl p-4 md:p-5 transition-all">
           <p className="text-[9px] font-black uppercase tracking-widest text-white/45">Ejercicios</p>
           <p className="text-2xl md:text-3xl font-black italic text-emerald-300 tabular-nums mt-1">{exercises.length}</p>
+        </button>
+      </div>
+
+      {/* APARTADO PERSONAL: MIS RUTINAS ASIGNADAS (COACHES Y DUEÑOS) */}
+      <div className="mb-8 bg-gradient-to-r from-cyan-950/35 via-[#0F0F11] to-emerald-950/30 border border-cyan-500/30 rounded-[32px] p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <p className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">
+            🏋️ Apartado Personal · Mis Rutinas Asignadas
+          </p>
+          <h2 className="text-xl md:text-2xl font-black uppercase italic text-white truncate">
+            {myPersonalRoutine.todayWorkout
+              ? `Hoy: ${myPersonalRoutine.todayWorkout.publicTitle || myPersonalRoutine.todayWorkout.name}`
+              : myPersonalRoutine.upcomingCount > 0
+              ? `Próxima sesión: ${myPersonalRoutine.nextDate}`
+              : 'Sin rutina asignada hoy'}
+          </h2>
+          <p className="text-xs text-white/60">
+            {myPersonalRoutine.todayWorkout
+              ? `${myPersonalRoutine.todayWorkout.exercises?.length || 0} bloques listos para entrenar · ${myPersonalRoutine.upcomingCount} sesión(es) próximas en calendario.`
+              : myPersonalRoutine.upcomingCount > 0
+              ? `Tienes ${myPersonalRoutine.upcomingCount} sesión(es) programadas en tu calendario.`
+              : 'Asigna una rutina desde "Rutinas → 📅 Asignar" seleccionándote en 🛡️ Coaches & Dueños.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onViewChange('athlete_home')}
+          className="px-6 py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black uppercase tracking-wider shadow-lg transition-all shrink-0"
+        >
+          Ver Mis Rutinas →
         </button>
       </div>
 

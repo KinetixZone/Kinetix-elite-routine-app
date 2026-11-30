@@ -206,20 +206,22 @@ class CalendarService {
     days: number[],
     startStr: string,
     endStr: string,
-    location?: string
-  ): { success: boolean; added: number; message: string } {
+    location?: string,
+    options?: { preserveExisting?: boolean }
+  ): { success: boolean; added: number; skipped: number; message: string } {
     let events = this.getEvents();
     const pushed: CalendarEvent[] = [];
     const replacedIds: string[] = [];
     const startDate = new Date(`${startStr}T12:00:00`);
     const endDate = new Date(`${endStr}T12:00:00`);
     if (isNaN(startDate.getTime()) || isNaN(endDate.getTime()) || endDate < startDate || days.length === 0) {
-      return { success: false, added: 0, message: 'Rango de fechas inválido' };
+      return { success: false, added: 0, skipped: 0, message: 'Rango de fechas inválido' };
     }
 
     const daySet = new Set(days);
     const eventTitle = template.publicTitle || template.name;
     let added = 0;
+    let skipped = 0;
 
     const cursor = new Date(startDate);
     let safety = 0;
@@ -227,11 +229,35 @@ class CalendarService {
       safety++;
       if (daySet.has(cursor.getDay())) {
         const dateStr = this.getLocalDateStr(cursor);
-        events = events.filter(e => {
+        const existingSameDay = events.filter(
+          e => e.start.startsWith(dateStr) && e.athleteIds.includes(user.id) && e.type === 'workout'
+        );
+
+        if (options?.preserveExisting && existingSameDay.length > 0) {
+          skipped++;
+          cursor.setDate(cursor.getDate() + 1);
+          continue;
+        }
+
+        const preservedLocation = location || existingSameDay.find(e => e.location)?.location;
+
+        const nextEvents: CalendarEvent[] = [];
+        for (const e of events) {
           const sameDayAthlete = e.start.startsWith(dateStr) && e.athleteIds.includes(user.id) && e.type === 'workout';
-          if (sameDayAthlete) replacedIds.push(e.id);
-          return !sameDayAthlete;
-        });
+          if (!sameDayAthlete) {
+            nextEvents.push(e);
+            continue;
+          }
+          if (e.athleteIds.length > 1) {
+            // Evento compartido: remover solo a este usuario sin borrarlo para los demás
+            const detached = { ...e, athleteIds: e.athleteIds.filter(id => id !== user.id) };
+            nextEvents.push(detached);
+            pushed.push(detached);
+          } else {
+            replacedIds.push(e.id);
+          }
+        }
+        events = nextEvents;
 
         const newEvt: CalendarEvent = {
           id: `meso-${user.id}-${dateStr}-${template.id}`,
@@ -243,7 +269,7 @@ class CalendarService {
           coachId: 'jorge',
           athleteIds: [user.id],
           workoutTemplateId: template.id,
-          location
+          location: preservedLocation
         };
         events.push(newEvt);
         pushed.push(newEvt);
@@ -257,7 +283,7 @@ class CalendarService {
       supabase.from('kinetix_calendar').delete().in('id', replacedIds).then(() => {});
     }
     this.pushEventsToCloud(pushed);
-    return { success: true, added, message: 'Proyección exitosa' };
+    return { success: true, added, skipped, message: 'Proyección exitosa' };
   }
 
   projectMesocycle(template: Workout, user: User, days: number[], startStr: string, weeks: number, location?: string, offsetDays: number = 0): any {
