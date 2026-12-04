@@ -659,10 +659,19 @@ export const WorkoutManager: React.FC = () => {
                 )}
                 <button
                   onClick={async () => {
+                    const cloudCheck = await storageService.inspectCloudTemplatesRaw();
                     const fresh = await storageService.getTemplates(undefined, { forceCloud: true });
                     await calendarService.syncCalendarFromCloud();
-                    setTemplates(sortTemplatesNewestFirst(fresh.filter(t => t.isTemplate !== false)));
-                    notify(`☁️ Nube sincronizada: ${fresh.filter(t => t.isTemplate !== false).length} rutinas maestras.`);
+                    const masters = sortTemplatesNewestFirst(fresh.filter(t => t.isTemplate !== false));
+                    setTemplates(masters);
+                    if (!cloudCheck.ok) {
+                      setErrorMsg(`Error Supabase: ${cloudCheck.error || 'sin conexión'}${cloudCheck.pendingLocalCount > 0 ? ` (${cloudCheck.pendingLocalCount} pendiente(s) por subir en este dispositivo)` : ''}`);
+                      setTimeout(() => setErrorMsg(null), 7000);
+                    } else if (cloudCheck.customMasters.length === 0 && cloudCheck.assignedCount === 0) {
+                      notify(`☁️ Supabase OK (${cloudCheck.totalCloud} filas), pero aún no hay rutinas personalizadas subidas desde ningún dispositivo.`);
+                    } else {
+                      notify(`☁️ Supabase en vivo: ${cloudCheck.customMasters.length} rutina(s) propia(s) + ${cloudCheck.assignedCount} asignada(s)${cloudCheck.pendingLocalCount > 0 ? ` · ${cloudCheck.pendingLocalCount} pendiente(s)` : ''}.`);
+                    }
                   }}
                   className="px-4 py-3 rounded-xl bg-cyan-500/10 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/30 text-[10px] font-black uppercase tracking-wider transition-all min-h-[44px]"
                   title="Traer y fusionar todas las rutinas desde Supabase"

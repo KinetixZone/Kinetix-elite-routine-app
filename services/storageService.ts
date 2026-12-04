@@ -1247,6 +1247,68 @@ class StorageService {
     return promise;
   }
 
+  async inspectCloudTemplatesRaw(): Promise<{
+    ok: boolean;
+    error?: string;
+    totalCloud: number;
+    customMasters: Array<{ id: string; name: string }>;
+    assignedCount: number;
+    pendingLocalCount: number;
+  }> {
+    const pendingLocalCount = this.getPendingTemplates().length;
+    if (!isSupabaseConfigured) {
+      return {
+        ok: false,
+        error: 'Supabase no configurado',
+        totalCloud: 0,
+        customMasters: [],
+        assignedCount: 0,
+        pendingLocalCount
+      };
+    }
+    try {
+      await this.flushPendingCloudSync();
+      const { data, error } = await supabase
+        .from('kinetix_templates')
+        .select('id, name, isTemplate, assignedTo, scheduledDate');
+      if (error) {
+        return {
+          ok: false,
+          error: error.message,
+          totalCloud: 0,
+          customMasters: [],
+          assignedCount: 0,
+          pendingLocalCount: this.getPendingTemplates().length
+        };
+      }
+      const rows = Array.isArray(data)
+        ? (data as Array<{ id: string; name: string; isTemplate?: boolean; assignedTo?: string }>).filter(
+            r => !isSystemTemplateRow(r.id)
+          )
+        : [];
+      const customMasters = rows
+        .filter(r => r.isTemplate !== false && !r.id.startsWith('preset-'))
+        .map(r => ({ id: r.id, name: r.name }));
+      const assignedCount = rows.filter(r => r.isTemplate === false).length;
+      return {
+        ok: true,
+        totalCloud: rows.length,
+        customMasters,
+        assignedCount,
+        pendingLocalCount: this.getPendingTemplates().length
+      };
+    } catch (e: any) {
+      return {
+        ok: false,
+        error: e?.message || 'Error de red consultando Supabase',
+        totalCloud: 0,
+        customMasters: [],
+        assignedCount: 0,
+        pendingLocalCount: this.getPendingTemplates().length
+      };
+    }
+  }
+
   // Estrategia Stale-While-Revalidate (expiración 24h):
   // 1) Si hay caché vigente (<24h), responde al instante desde localStorage y revalida Supabase en segundo plano.
   // 2) Si expiró (>24h), forceCloud=true o no existe caché, sincroniza directo desde Supabase.
