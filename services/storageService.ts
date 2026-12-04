@@ -443,6 +443,7 @@ class StorageService {
   private readonly TEMPLATES_META_KEY = 'kinetix_templates_meta_v1';
   private readonly PENDING_LOGS_KEY = 'kinetix_pending_logs_v1';
   private readonly PENDING_TPLS_KEY = 'kinetix_pending_tpls_v1';
+  private readonly PENDING_DEL_TPLS_KEY = 'kinetix_pending_del_tpls_v1';
   private readonly TEMPLATES_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
   private readonly BACKGROUND_REVALIDATE_COOLDOWN_MS = 2_000;
   private templatesInflight = new Map<string, Promise<Workout[]>>();
@@ -472,9 +473,46 @@ class StorageService {
     } catch {}
   }
 
+  private getPendingTemplates(): Workout[] {
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.PENDING_TPLS_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private getPendingDeleteTemplateIds(): string[] {
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.PENDING_DEL_TPLS_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private queuePendingDeleteTemplate(id: string) {
+    try {
+      const next = Array.from(new Set([...this.getPendingDeleteTemplateIds(), id])).slice(-100);
+      localStorage.setItem(this.PENDING_DEL_TPLS_KEY, JSON.stringify(next));
+      this.dequeuePendingTemplate(id);
+    } catch {}
+  }
+
+  private dequeuePendingDeleteTemplate(id: string) {
+    try {
+      const prev = this.getPendingDeleteTemplateIds();
+      if (!prev.length) return;
+      const next = prev.filter(x => x !== id);
+      if (next.length === 0) localStorage.removeItem(this.PENDING_DEL_TPLS_KEY);
+      else localStorage.setItem(this.PENDING_DEL_TPLS_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
   private queuePendingTemplate(tpl: Workout) {
     try {
-      const prev: Workout[] = JSON.parse(localStorage.getItem(this.PENDING_TPLS_KEY) || '[]');
+      this.dequeuePendingDeleteTemplate(tpl.id);
+      const prev: Workout[] = this.getPendingTemplates();
       const next = [...prev.filter(t => t.id !== tpl.id), tpl].slice(-50);
       localStorage.setItem(this.PENDING_TPLS_KEY, JSON.stringify(next));
     } catch {}
@@ -482,7 +520,7 @@ class StorageService {
 
   private dequeuePendingTemplate(id: string) {
     try {
-      const prev: Workout[] = JSON.parse(localStorage.getItem(this.PENDING_TPLS_KEY) || '[]');
+      const prev: Workout[] = this.getPendingTemplates();
       if (!prev.length) return;
       const next = prev.filter(t => t.id !== id);
       if (next.length === 0) localStorage.removeItem(this.PENDING_TPLS_KEY);
@@ -496,17 +534,20 @@ class StorageService {
 
     this.flushInflight = (async () => {
       try {
-        const rawTpls = localStorage.getItem(this.PENDING_TPLS_KEY);
-        if (rawTpls) {
-          const pendingTpls: Workout[] = JSON.parse(rawTpls);
+        const pendingDelIds = this.getPendingDeleteTemplateIds();
+        if (pendingDelIds.length > 0) {
+          const { error } = await supabase.from('kinetix_templates').delete().in('id', pendingDelIds);
+          if (!error) localStorage.removeItem(this.PENDING_DEL_TPLS_KEY);
+        }
+      } catch {}
+
+      try {
+        const pendingTpls = this.getPendingTemplates();
+        if (pendingTpls.length > 0) {
           const remainingTpls: Workout[] = [];
           for (const tpl of pendingTpls) {
-            try {
-              const { error } = await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(tpl));
-              if (error) remainingTpls.push(tpl);
-            } catch {
-              remainingTpls.push(tpl);
-            }
+            const res = await this.upsertTemplateCloudPayload(tpl);
+            if (!res.synced) remainingTpls.push(tpl);
           }
           if (remainingTpls.length === 0) localStorage.removeItem(this.PENDING_TPLS_KEY);
           else localStorage.setItem(this.PENDING_TPLS_KEY, JSON.stringify(remainingTpls));
@@ -1145,55 +1186,57 @@ class StorageService {
 
       const localScoped = this.getLocalTemplatesScoped(athleteId);
       const catalog = this.getExercises();
+      const pendingTpls = this.getPendingTemplates();
+      const pendingDelSet = new Set(this.getPendingDeleteTemplateIds());
 
       if (athleteId) {
         const serverToday = this.getServerTodayIsoSync();
         const matchSet = new Set(athleteMatchIds);
         const isAllowedForAthlete = (t: Workout) =>
           !isSystemTemplateRow(t.id) &&
+          !pendingDelSet.has(t.id) &&
           !!t.assignedTo &&
           matchSet.has(t.assignedTo) &&
           (!t.scheduledDate || String(t.scheduledDate).slice(0, 10) <= serverToday);
         const map = new Map<string, Workout>();
-        localScoped.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
-        cloudTemplates.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
+        if (cloudFetchOk) {
+          cloudTemplates.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
+          pendingTpls.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
+        } else {
+          localScoped.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
+        }
         const athleteOnly = Array.from(map.values());
         localStorage.setItem(this.getTemplatesStorageKey(athleteId), JSON.stringify(athleteOnly));
         this.writeTemplatesCacheMeta(scopeKey);
         return athleteOnly;
       }
 
-      const deletedIds = new Set(this.getDeletedTemplateIds());
-      const cloudIdSet = new Set(cloudTemplates.map(t => t.id));
+      const deletedIds = new Set([...this.getDeletedTemplateIds(), ...pendingDelSet]);
       const mergedMap = new Map<string, Workout>();
       PRESET_WORKOUT_TEMPLATES.forEach(p => {
         if (!deletedIds.has(p.id)) mergedMap.set(p.id, this.repairTemplateExerciseRefs(p, catalog).workout);
       });
-      localScoped.forEach(t => {
-        if (!isSystemTemplateRow(t.id) && !deletedIds.has(t.id)) {
+      if (cloudFetchOk) {
+        cloudTemplates.forEach(t => {
+          if (isSystemTemplateRow(t.id) || deletedIds.has(t.id)) return;
+          const keepInstance = t.isTemplate !== false || !t.scheduledDate || t.scheduledDate >= cutoff30d;
+          if (keepInstance) mergedMap.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout);
+        });
+        pendingTpls.forEach(t => {
+          if (isSystemTemplateRow(t.id) || deletedIds.has(t.id)) return;
           mergedMap.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout);
-        }
-      });
-      cloudTemplates.forEach(t => {
-        if (isSystemTemplateRow(t.id) || deletedIds.has(t.id)) return;
-        const keepInstance = t.isTemplate !== false || !t.scheduledDate || t.scheduledDate >= cutoff30d;
-        if (keepInstance) mergedMap.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout);
-      });
+        });
+      } else {
+        localScoped.forEach(t => {
+          if (!isSystemTemplateRow(t.id) && !deletedIds.has(t.id)) {
+            mergedMap.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout);
+          }
+        });
+      }
 
       const merged = Array.from(mergedMap.values());
       localStorage.setItem(KEYS.WORKOUT_TEMPLATES, JSON.stringify(merged));
       this.writeTemplatesCacheMeta(scopeKey);
-
-      if (isSupabaseConfigured && cloudFetchOk) {
-        const unsyncedMasters = localScoped.filter(
-          t => !isSystemTemplateRow(t.id) && !deletedIds.has(t.id) && t.isTemplate !== false && !cloudIdSet.has(t.id) && !PRESET_WORKOUT_TEMPLATES.some(p => p.id === t.id)
-        );
-        for (const pending of unsyncedMasters) {
-          try {
-            await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(pending));
-          } catch {}
-        }
-      }
 
       return merged;
     })().finally(() => {
@@ -1327,6 +1370,36 @@ class StorageService {
     };
   }
 
+  private async upsertTemplateCloudPayload(template: Workout): Promise<{ synced: boolean; error?: string }> {
+    const full = this.toCloudTemplatePayload(template);
+    try {
+      const { error } = await supabase.from('kinetix_templates').upsert(full);
+      if (!error) return { synced: true };
+
+      // Fallback sin columnas opcionales (ej. location / isCompleted / publicTitle) por si la tabla en Supabase es de versión previa
+      const { location: _loc, ...withoutLocation } = full;
+      const retry1 = await supabase.from('kinetix_templates').upsert(withoutLocation);
+      if (!retry1.error) return { synced: true };
+
+      const corePayload = {
+        id: full.id,
+        name: full.name,
+        category: full.category,
+        day: full.day,
+        exercises: full.exercises,
+        scheduledDate: full.scheduledDate,
+        isTemplate: full.isTemplate,
+        assignedTo: full.assignedTo
+      };
+      const retry2 = await supabase.from('kinetix_templates').upsert(corePayload);
+      if (!retry2.error) return { synced: true };
+
+      return { synced: false, error: error.message || retry2.error.message };
+    } catch (e: any) {
+      return { synced: false, error: e?.message || 'Error de red' };
+    }
+  }
+
   // NUEVO: saveTemplate limpia campos extra antes de subir a Supabase y verifica errores de red/BD
   async saveTemplate(template: Workout): Promise<{ synced: boolean; error?: string }> {
     const deletedIds = this.getDeletedTemplateIds().filter(id => id !== template.id);
@@ -1355,23 +1428,22 @@ class StorageService {
       } catch {}
     }
 
+    this.dequeuePendingDeleteTemplate(template.id);
     this.writeTemplatesCacheMeta(currentUser?.role === 'client' ? currentUser.id : 'staff');
 
     if (isSupabaseConfigured) {
-      try {
-        const { error } = await supabase.from('kinetix_templates').upsert(this.toCloudTemplatePayload(template));
-        if (error) {
-          console.warn('Supabase saveTemplate error (respaldado localmente):', error.message);
-          this.queuePendingTemplate(template);
-          return { synced: false, error: error.message };
-        }
-        this.dequeuePendingTemplate(template.id);
-        return { synced: true };
-      } catch (e: any) {
-        console.error('Error al sincronizar con Nube', e);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
         this.queuePendingTemplate(template);
-        return { synced: false, error: e?.message || 'Error de red' };
+        return { synced: false, error: 'Sin internet: guardado local y en cola para subir al reconectar.' };
       }
+      const res = await this.upsertTemplateCloudPayload(template);
+      if (!res.synced) {
+        console.warn('Supabase saveTemplate error (respaldado localmente):', res.error);
+        this.queuePendingTemplate(template);
+        return res;
+      }
+      this.dequeuePendingTemplate(template.id);
+      return { synced: true };
     }
     return { synced: true };
   }
@@ -1379,6 +1451,7 @@ class StorageService {
   async deleteTemplate(templateId: string) {
     const deletedIds = Array.from(new Set([...this.getDeletedTemplateIds(), templateId]));
     localStorage.setItem('kinetix_deleted_templates', JSON.stringify(deletedIds));
+    this.dequeuePendingTemplate(templateId);
 
     const localTemplates: Workout[] = JSON.parse(localStorage.getItem(KEYS.WORKOUT_TEMPLATES) || '[]');
     const filtered = localTemplates.filter(t => t.id !== templateId);
@@ -1386,9 +1459,19 @@ class StorageService {
     this.writeTemplatesCacheMeta('staff');
 
     if (isSupabaseConfigured) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        this.queuePendingDeleteTemplate(templateId);
+        return;
+      }
       try {
-        await supabase.from('kinetix_templates').delete().eq('id', templateId);
-      } catch (e) { console.error("Error al eliminar en Nube", e); }
+        const { error } = await supabase.from('kinetix_templates').delete().eq('id', templateId);
+        if (error) {
+          this.queuePendingDeleteTemplate(templateId);
+        }
+      } catch (e) {
+        console.error("Error al eliminar en Nube", e);
+        this.queuePendingDeleteTemplate(templateId);
+      }
     }
   }
 

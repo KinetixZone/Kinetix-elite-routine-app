@@ -47,7 +47,20 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
       }
     };
     void syncLive();
-    return () => { active = false; };
+    const onCloudSynced = () => {
+      if (!active) return;
+      void storageService.getTemplates(undefined, { forceCloud: false }).then(list => {
+        if (!active) return;
+        setAllWorkouts(list);
+        setTemplates(list.filter(t => t.isTemplate !== false));
+        setRefreshTick(t => t + 1);
+      });
+    };
+    window.addEventListener('kinetix:cloud-synced', onCloudSynced);
+    return () => {
+      active = false;
+      window.removeEventListener('kinetix:cloud-synced', onCloudSynced);
+    };
   }, []);
 
   const handleAdminClick = () => {
@@ -178,19 +191,37 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
       .filter(e => e.type === 'workout' && e.athleteIds.some(aid => matchingIds.has(aid)))
       .sort((a, b) => a.start.localeCompare(b.start));
     const todayEvt = events.find(e => e.start.startsWith(todayIso));
-    const todayTplId = todayEvt?.workoutTemplateId || '';
+    const directToday = !todayEvt
+      ? allWorkouts.find(
+          w =>
+            !!w.assignedTo &&
+            matchingIds.has(w.assignedTo) &&
+            String(w.scheduledDate || '').slice(0, 10) === todayIso
+        )
+      : undefined;
+    const todayTplId = todayEvt?.workoutTemplateId || directToday?.id || '';
     const todayWorkout = todayTplId
       ? allWorkouts.find(w => w.id === todayTplId) ||
         storageService.getWorkoutById(todayTplId) ||
+        directToday ||
         (fetchedPersonalWorkout?.id === todayTplId ? fetchedPersonalWorkout : null)
       : null;
     const futureEvts = events.filter(e => e.start.slice(0, 10) > todayIso);
+    const futureDirect = allWorkouts
+      .filter(
+        w =>
+          !!w.assignedTo &&
+          matchingIds.has(w.assignedTo) &&
+          !!w.scheduledDate &&
+          String(w.scheduledDate).slice(0, 10) > todayIso
+      )
+      .sort((a, b) => String(a.scheduledDate).localeCompare(String(b.scheduledDate)));
     return {
       todayWorkout,
       todayEvtId: todayTplId,
-      upcomingCount: futureEvts.length,
-      nextDate: futureEvts[0]?.start.slice(0, 10) || '',
-      nextTitle: futureEvts[0]?.title || ''
+      upcomingCount: futureEvts.length || futureDirect.length,
+      nextDate: futureEvts[0]?.start.slice(0, 10) || String(futureDirect[0]?.scheduledDate || '').slice(0, 10),
+      nextTitle: futureEvts[0]?.title || futureDirect[0]?.publicTitle || futureDirect[0]?.name || ''
     };
   }, [currentUser, refreshTick, allWorkouts, fetchedPersonalWorkout]);
 
@@ -272,7 +303,7 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
             {myPersonalRoutine.todayWorkout
               ? `Hoy: ${myPersonalRoutine.todayWorkout.publicTitle || myPersonalRoutine.todayWorkout.name}`
               : myPersonalRoutine.upcomingCount > 0
-              ? `Próxima sesión: ${myPersonalRoutine.nextDate}`
+              ? `Próxima: ${myPersonalRoutine.nextTitle || 'Rutina'} (${myPersonalRoutine.nextDate})`
               : 'Sin rutina asignada hoy'}
           </h2>
           <p className="text-xs text-white/60">

@@ -180,7 +180,8 @@ class CalendarService {
       const { data, error } = await supabase
         .from('kinetix_calendar')
         .select('*')
-        .gte('start_at', cutoffIso);
+        .gte('start_at', cutoffIso)
+        .limit(2000);
       if (error || !data) {
         if (error) console.warn('syncCalendarFromCloud error:', error.message);
         return local;

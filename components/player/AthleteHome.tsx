@@ -91,6 +91,13 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
   const [remoteLockDevice, setRemoteLockDevice] = useState<string | null>(null);
   const [isTransferringDevice, setIsTransferringDevice] = useState(false);
   const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
+  const [cloudSyncTick, setCloudSyncTick] = useState(0);
+
+  useEffect(() => {
+    const onSynced = () => setCloudSyncTick(t => t + 1);
+    window.addEventListener('kinetix:cloud-synced', onSynced);
+    return () => window.removeEventListener('kinetix:cloud-synced', onSynced);
+  }, []);
 
   const handleManualRefresh = async () => {
     if (!onRefreshCloud || isRefreshingCloud) return;
@@ -291,7 +298,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
     const todayIso = storageService.getServerTodayIsoSync();
     const today = new Date(`${todayIso}T12:00:00`);
     const dayOfWeek = today.getDay();
-    const safeOffset = Math.min(0, weekOffset);
+    const safeOffset = isStaff ? Math.min(4, weekOffset) : Math.min(0, weekOffset);
     const diffToMon = today.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1) + safeOffset * 7;
     const monday = new Date(today.getFullYear(), today.getMonth(), diffToMon);
     const allLogs = storageService.getAllLogs();
@@ -337,7 +344,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
         });
     }
     return week;
-  }, [user, isStaff, completionStatus.isDone, weekOffset, availableWorkouts]);
+  }, [user, isStaff, completionStatus.isDone, weekOffset, availableWorkouts, cloudSyncTick]);
 
   const togglePreferredUnit = (u: 'kg' | 'lbs') => {
     setUnitPref(u);
@@ -499,7 +506,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                          >
                            ← Sem. Anterior
                          </button>
-                         {weekOffset < 0 && (
+                         {weekOffset !== 0 && (
                            <button
                              type="button"
                              onClick={() => { setSelectedDayIdx(null); setWeekOffset(0); }}
@@ -508,10 +515,10 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                              Hoy
                            </button>
                          )}
-                         {weekOffset < 0 && (
+                         {(weekOffset < 0 || (isStaff && weekOffset < 4)) && (
                            <button
                              type="button"
-                             onClick={() => { setSelectedDayIdx(null); setWeekOffset(w => Math.min(0, w + 1)); }}
+                             onClick={() => { setSelectedDayIdx(null); setWeekOffset(w => Math.min(isStaff ? 4 : 0, w + 1)); }}
                              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-[10px] font-black text-white/70 hover:text-white transition-colors"
                            >
                              Siguiente →

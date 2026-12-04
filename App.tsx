@@ -12,6 +12,7 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { UnitConverterModal } from './components/ui/UnitConverterModal';
 import { calendarService } from './services/calendarService';
 import { storageService } from './services/storageService';
+import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
 import {
   registerBackHandler,
   triggerTopBackHandler,
@@ -278,19 +279,33 @@ const App: React.FC = () => {
     const applyScheduledWorkout = async (sourceTemplates: Workout[]) => {
       const today = new Date(`${serverTodayIso}T12:00:00`);
       const scheduledWorkoutId = calendarService.getScheduledSession(today, matchingIds);
+      let resolvedWorkout: Workout | undefined;
+
       if (scheduledWorkoutId) {
-        const scheduledWorkout =
+        resolvedWorkout =
           sourceTemplates.find(t => t.id === scheduledWorkoutId) ||
           storageService.getWorkoutById(scheduledWorkoutId) ||
           (await storageService.getTemplateByIdCloud(scheduledWorkoutId));
-        const isFutureRoutine =
-          user.role === 'client' &&
-          scheduledWorkout?.scheduledDate &&
-          String(scheduledWorkout.scheduledDate).slice(0, 10) > serverTodayIso;
-        if (scheduledWorkout && !isFutureRoutine) {
-          setCurrentWorkout(scheduledWorkout);
-          return;
-        }
+      }
+
+      if (!resolvedWorkout) {
+        const matchSet = new Set(matchingIds);
+        resolvedWorkout = sourceTemplates.find(
+          t =>
+            !!t.assignedTo &&
+            matchSet.has(t.assignedTo) &&
+            String(t.scheduledDate || '').slice(0, 10) === serverTodayIso
+        );
+      }
+
+      const isFutureRoutine =
+        user.role === 'client' &&
+        resolvedWorkout?.scheduledDate &&
+        String(resolvedWorkout.scheduledDate).slice(0, 10) > serverTodayIso;
+
+      if (resolvedWorkout && !isFutureRoutine) {
+        setCurrentWorkout(resolvedWorkout);
+        return;
       }
       setCurrentWorkout(EMPTY_WORKOUT);
     };
@@ -315,6 +330,9 @@ const App: React.FC = () => {
       await applyScheduledWorkout(templates);
     }
     computeCrmBadgeCount();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('kinetix:cloud-synced'));
+    }
   }, [user, computeCrmBadgeCount]);
 
   useEffect(() => {
@@ -333,20 +351,62 @@ const App: React.FC = () => {
     }
   }, [user, view, refreshWorkoutContext, computeCrmBadgeCount]);
 
+  const viewRef = React.useRef(view);
+  viewRef.current = view;
+
   useEffect(() => {
     if (!user) return;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSync = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (viewRef.current !== 'tracker') {
+          void refreshWorkoutContext(true);
+        }
+      }, 450);
+    };
+
     const handleResumeSync = () => {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
       const now = Date.now();
-      if (now - lastFocusSyncRef.current < 4000) return;
+      if (now - lastFocusSyncRef.current < 3000) return;
       lastFocusSyncRef.current = now;
       void refreshWorkoutContext(true);
     };
     window.addEventListener('focus', handleResumeSync);
+    window.addEventListener('online', handleResumeSync);
     document.addEventListener('visibilitychange', handleResumeSync);
+
+    let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+    if (isSupabaseConfigured) {
+      realtimeChannel = supabase
+        .channel('kinetix-realtime-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'kinetix_templates' }, scheduleSync)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'kinetix_calendar' }, scheduleSync)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'athletes' }, scheduleSync)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'workout_logs' }, scheduleSync)
+        .subscribe();
+    }
+
+    const silentPoll = setInterval(() => {
+      if (
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        viewRef.current !== 'tracker'
+      ) {
+        void refreshWorkoutContext(true);
+      }
+    }, 25_000);
+
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      clearInterval(silentPoll);
       window.removeEventListener('focus', handleResumeSync);
+      window.removeEventListener('online', handleResumeSync);
       document.removeEventListener('visibilitychange', handleResumeSync);
+      if (realtimeChannel) {
+        void supabase.removeChannel(realtimeChannel);
+      }
     };
   }, [user, refreshWorkoutContext]);
 

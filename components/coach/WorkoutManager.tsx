@@ -68,6 +68,18 @@ export const WorkoutManager: React.FC = () => {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { refreshData(); }, []);
+  useEffect(() => {
+    const onCloudSynced = () => {
+      if (view === 'list') {
+        setAthletes(storageService.ensureOwnerProfilesLocal());
+        void storageService.getTemplates(undefined, { forceCloud: false }).then(list => {
+          setTemplates(sortTemplatesNewestFirst(list.filter(t => t.isTemplate !== false)));
+        });
+      }
+    };
+    window.addEventListener('kinetix:cloud-synced', onCloudSynced);
+    return () => window.removeEventListener('kinetix:cloud-synced', onCloudSynced);
+  }, [view]);
   useEffect(() => { setTplPage(1); }, [tplSearch, categoryFilter, tagFilter, durationFilter]);
   useEffect(() => {
     if (!archivePreview && view === 'list') return;
@@ -167,6 +179,19 @@ export const WorkoutManager: React.FC = () => {
     return Array.from(detected);
   };
 
+  const getTemplateOrderScore = (tpl: Workout): number => {
+    if (tpl.id.startsWith('tpl-')) {
+      const n = Number(tpl.id.replace('tpl-', ''));
+      if (Number.isFinite(n)) return n;
+    }
+    if (tpl.id.startsWith('preset-')) return 0;
+    return 1;
+  };
+
+  const sortTemplatesNewestFirst = (list: Workout[]): Workout[] => {
+    return [...list].sort((a, b) => getTemplateOrderScore(b) - getTemplateOrderScore(a));
+  };
+
   const refreshData = async () => {
     setAthletes(storageService.ensureOwnerProfilesLocal());
     let cloudTemplatesArrived = false;
@@ -176,7 +201,7 @@ export const WorkoutManager: React.FC = () => {
         forceCloud: isOnline,
         onRevalidate: (fresh) => {
           cloudTemplatesArrived = true;
-          setTemplates(fresh.filter(t => t.isTemplate !== false));
+          setTemplates(sortTemplatesNewestFirst(fresh.filter(t => t.isTemplate !== false)));
         }
       }),
       storageService.syncAthletesFromCloud(),
@@ -184,7 +209,7 @@ export const WorkoutManager: React.FC = () => {
       calendarService.syncCalendarFromCloud()
     ]);
     if (!cloudTemplatesArrived) {
-      setTemplates(all.filter(t => t.isTemplate !== false));
+      setTemplates(sortTemplatesNewestFirst(all.filter(t => t.isTemplate !== false)));
     }
     setAthletes(storageService.ensureOwnerProfilesLocal());
     setLibraryExercises(syncedExercises);
@@ -635,7 +660,8 @@ export const WorkoutManager: React.FC = () => {
                 <button
                   onClick={async () => {
                     const fresh = await storageService.getTemplates(undefined, { forceCloud: true });
-                    setTemplates(fresh.filter(t => t.isTemplate !== false));
+                    await calendarService.syncCalendarFromCloud();
+                    setTemplates(sortTemplatesNewestFirst(fresh.filter(t => t.isTemplate !== false)));
                     notify(`☁️ Nube sincronizada: ${fresh.filter(t => t.isTemplate !== false).length} rutinas maestras.`);
                   }}
                   className="px-4 py-3 rounded-xl bg-cyan-500/10 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/30 text-[10px] font-black uppercase tracking-wider transition-all min-h-[44px]"

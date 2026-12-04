@@ -618,6 +618,19 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
         setCalendarTrigger(t => t + 1);
       }
     });
+    const onCloudSynced = () => {
+      const freshAthletes = currentUser?.role === 'owner'
+        ? storageService.ensureOwnerProfilesLocal()
+        : storageService.getAthletes().filter(a => a.role !== 'owner');
+      setAthletes(freshAthletes);
+      setSecurityAuditMap(storageService.getSecurityAudits());
+      void storageService.getTemplates(undefined, { forceCloud: false }).then(all => {
+        setTemplates(all.filter(t => t.isTemplate !== false));
+      });
+      setCalendarTrigger(t => t + 1);
+    };
+    window.addEventListener('kinetix:cloud-synced', onCloudSynced);
+    return () => window.removeEventListener('kinetix:cloud-synced', onCloudSynced);
   }, []);
 
   useEffect(() => {

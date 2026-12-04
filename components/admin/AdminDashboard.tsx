@@ -406,7 +406,29 @@ DROP POLICY IF EXISTS "Acceso total logs entrenamientos" ON public.workout_logs;
 CREATE POLICY "Acceso total logs entrenamientos" ON public.workout_logs FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Acceso total métricas corporales" ON public.body_metrics;
-CREATE POLICY "Acceso total métricas corporales" ON public.body_metrics FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);`;
+CREATE POLICY "Acceso total métricas corporales" ON public.body_metrics FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- 7. ACTIVAR TIEMPO REAL (SUPABASE REALTIME) EN TODAS LAS TABLAS
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.kinetix_templates;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.kinetix_calendar;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.athletes;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.workout_logs;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;`;
 
   const copySQL = () => {
       navigator.clipboard.writeText(supabaseSQL);

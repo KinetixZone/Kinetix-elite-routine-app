@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kinetix-elite-v7.4';
+const CACHE_NAME = 'kinetix-elite-v7.5';
 const SHELL_URLS = ['/', '/index.html', '/manifest.json', '/pwa-192x192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
@@ -6,6 +6,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS).catch(() => {}))
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -19,12 +25,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = event.request.url;
   const parsedUrl = new URL(url);
-  // Nunca cachear llamadas externas ni rutas API de servidor (/api/*)
+  // Nunca interceptar llamadas externas (Supabase, CDN) ni rutas API de servidor (/api/*)
   if (!url.startsWith(self.location.origin) || parsedUrl.pathname.startsWith('/api/') || event.request.method !== 'GET') {
     return;
   }
 
-  // Network-first para navegación HTML, manifest y scripts/estilos (siempre recibe cambios al publicar)
+  // Network-first siempre para navegación HTML, manifest y scripts/estilos (sin quedarse en versiones viejas)
   event.respondWith(
     fetch(event.request)
       .then((res) => {
