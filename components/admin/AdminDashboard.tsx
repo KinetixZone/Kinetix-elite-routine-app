@@ -16,7 +16,6 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [config, setConfig] = useState<SystemConfig>(storageService.getSystemConfig());
   const [branding, setBranding] = useState<BrandingConfig>(storageService.getBranding());
-  const [serverLoad, setServerLoad] = useState(24);
   
   // GitHub Deploy State
   const [ghConfig, setGhConfig] = useState<GitHubConfig>({ 
@@ -41,15 +40,10 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
   const [lastCleanResult, setLastCleanResult] = useState<IntegrityCleanResult | null>(null);
   const [isScanningIntegrity, setIsScanningIntegrity] = useState(false);
   const [isCleaningIntegrity, setIsCleaningIntegrity] = useState(false);
-  const [integrityLogs, setIntegrityLogs] = useState<string[]>([
-      'MASTER_CONSOLE_ACTIVE · 0 TOKENS IA',
-      'READY_FOR_INTEGRITY_SCAN (localStorage + Supabase)'
-  ]);
 
   const handleRunIntegrityScan = async () => {
       setIsScanningIntegrity(true);
       setLastCleanResult(null);
-      setIntegrityLogs(prev => [...prev.slice(-10), `[${new Date().toLocaleTimeString()}] INICIANDO_ESCANEO_LOCAL_Y_NUBE...`]);
       try {
           const report = await storageService.runIntegrityScan();
           setIntegrityReport(report);
@@ -60,12 +54,6 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
               report.orphanCalendarCount +
               report.stale30dCount;
           const autoFixed = report.autoRepairedOnScan || 0;
-          setIntegrityLogs(prev => [
-              ...prev.slice(-10),
-              ...(autoFixed > 0 ? [`[${new Date().toLocaleTimeString()}] AUTO_REPAIR: ${autoFixed} IDs legados vinculados a biblioteca central.`] : []),
-              `[${new Date().toLocaleTimeString()}] CLOUD_SYNC: ${report.cloudChecked ? 'SUPABASE_OK' : 'LOCAL_ONLY'} · CORTE_30D=${report.cutoff30d}`,
-              `[${new Date().toLocaleTimeString()}] RESULTADO: ${totalIssues} hallazgos (${report.stale30dCount} >30d, ${report.trashSessionsCount} basura, ${report.orphanExercisesCount} huérfanos)`
-          ]);
           notifyAdmin(
               totalIssues === 0
                   ? autoFixed > 0
@@ -83,7 +71,6 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
 
   const handleAutoRepairOrphans = async () => {
       setIsCleaningIntegrity(true);
-      setIntegrityLogs(prev => [...prev.slice(-10), `[${new Date().toLocaleTimeString()}] AUTO_REPARANDO_HUERFANOS_LOCAL_Y_NUBE...`]);
       try {
           const repairRes = await storageService.autoRepairOrphanExercises({ markUnresolved: true, cloud: true });
           const refreshed = await storageService.runIntegrityScan();
@@ -101,10 +88,6 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
               markedUnavailable: repairRes.markedUnavailable,
               cloudSynced: repairRes.cloudSynced
           });
-          setIntegrityLogs(prev => [
-              ...prev.slice(-10),
-              `[${new Date().toLocaleTimeString()}] AUTO_REPAIR_OK: ${repairRes.totalRepaired} vinculados, ${repairRes.markedUnavailable} marcados 'Ejercicio no disponible'`
-          ]);
           notifyAdmin(
               `🔧 Auto-reparación lista (${repairRes.cloudSynced ? 'Local + Supabase' : 'Local'}): ${repairRes.totalRepaired} IDs vinculados y ${repairRes.markedUnavailable} marcados como "Ejercicio no disponible" para reasignar.`,
               true
@@ -119,7 +102,6 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
   const handleCleanIntegrity = async () => {
       if (!integrityReport) return;
       setIsCleaningIntegrity(true);
-      setIntegrityLogs(prev => [...prev.slice(-10), `[${new Date().toLocaleTimeString()}] PURGANDO_REGISTROS_SIN_ACTIVIDAD_30D_Y_BASURA...`]);
       try {
           const res = await storageService.cleanIntegrityIssues(integrityReport);
           setLastCleanResult(res);
@@ -130,17 +112,6 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
               (res.repairedTemplates || 0) +
               (res.repairedCloudLogs || 0) +
               (res.repairedLocalLogs || 0);
-          const totalCleaned =
-              res.removedTemplates +
-              res.removedCalendarEvents +
-              res.removedCloudLogs +
-              res.removedLocalLogs +
-              res.removedLocalKeys +
-              repairedTotal;
-          setIntegrityLogs(prev => [
-              ...prev.slice(-10),
-              `[${new Date().toLocaleTimeString()}] LIMPIEZA_OK: ${totalCleaned} registros purgados/reparados (${res.cloudSynced ? 'Local + Supabase' : 'Local'})`
-          ]);
           notifyAdmin(
               `🧹 Integridad completada: ${repairedTotal} IDs huérfanos reparados, ${res.markedUnavailable || 0} marcados "Ejercicio no disponible", ${res.removedTemplates} instancias/borradores, ${res.removedCalendarEvents} eventos >30d y ${res.removedCloudLogs + res.removedLocalLogs} logs vacíos.`,
               true
@@ -158,10 +129,6 @@ export const AdminDashboard: React.FC<Props> = ({ currentUser, onNavigate }) => 
       } else {
           setGeminiOnline(false);
       }
-      const interval = setInterval(() => {
-          setServerLoad(prev => Math.min(Math.max(prev + (Math.random() * 4 - 2), 10), 45));
-      }, 3000);
-      return () => clearInterval(interval);
   }, [config.enableAI]);
   
   const systemStatus = useMemo(() => {
@@ -371,7 +338,9 @@ CREATE TABLE IF NOT EXISTS public.workout_logs (
     timestamp TIMESTAMPTZ DEFAULT now()
 );
 
+ALTER TABLE public.workout_logs ADD COLUMN IF NOT EXISTS athlete_id TEXT;
 ALTER TABLE public.workout_logs ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public.workout_logs ADD COLUMN IF NOT EXISTS timestamp TIMESTAMPTZ DEFAULT now();
 
 -- 5. TABLA DE MÉTRICAS CORPORALES Y ANTROPOMETRÍA (body_metrics)
 CREATE TABLE IF NOT EXISTS public.body_metrics (
@@ -1040,35 +1009,20 @@ END $$;`;
                         )}
                     </div>
 
-                    {/* PANEL SECUNDARIO: ESTADO DEL NÚCLEO Y CONSOLA DE AUDITORÍA */}
-                    <div className="bg-[#0F0F11]/60 border border-white/5 rounded-[45px] p-8 md:p-10 space-y-8">
-                         <div className="flex items-center gap-4">
-                             <div className="w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(239,68,68,0.8)]" />
-                             <h3 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter text-white">Estado del Núcleo &amp; Telemetría</h3>
-                         </div>
-                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12">
-                            <div className="space-y-4">
-                                {[
-                                    { label: 'Motor IA (Tokens)', val: systemStatus.aiDiag, color: systemStatus.gemini ? 'text-cyan-400' : 'text-red-400' },
-                                    { label: 'Cloud Database', val: systemStatus.supabase ? 'ENLAZADO' : 'OFFLINE', color: systemStatus.supabase ? 'text-green-500' : 'text-white/30' },
-                                    { label: 'Versión del Sistema', val: systemStatus.version, color: 'text-white/60' },
-                                    { label: 'Carga Estimada UI', val: `${Math.round(serverLoad)}% · ÓPTIMA`, color: 'text-white/60' }
-                                ].map((item, i) => (
-                                    <div key={i} className="flex justify-between items-center py-3 border-b border-white/5">
-                                        <span className="text-[9px] font-black uppercase text-white/35 tracking-widest">{item.label}</span>
-                                        <span className={`text-[9px] font-black uppercase ${item.color}`}>{item.val}</span>
-                                    </div>
-                                ))}
-                            </div>
-                            <div className="bg-black/60 border border-red-500/10 rounded-[35px] p-6 md:p-8 font-mono text-[10px] text-red-400/75 overflow-hidden leading-relaxed shadow-inner">
-                                 <p className="text-red-400 font-bold mb-3 uppercase tracking-widest">Real-time Auditor Log:</p>
-                                 <div className="space-y-1.5 max-h-40 overflow-y-auto custom-scrollbar">
-                                    {integrityLogs.map((line, i) => (
-                                        <p key={i}>{line.startsWith('[') ? line : `[SYS] ${line}`}</p>
-                                    ))}
-                                 </div>
-                                 <div className="mt-4 animate-pulse text-cyan-400 font-black">_READY_FOR_REAL_OPS</div>
-                            </div>
+                    {/* PANEL SECUNDARIO: ESTADO REAL DE CONEXIÓN */}
+                    <div className="bg-[#0F0F11]/60 border border-white/5 rounded-[45px] p-8 md:p-10 space-y-6">
+                         <h3 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter text-white">Estado del Sistema</h3>
+                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            {[
+                                { label: 'Motor IA (Tokens)', val: systemStatus.aiDiag, color: systemStatus.gemini ? 'text-cyan-400' : 'text-white/70' },
+                                { label: 'Nube Supabase', val: systemStatus.supabase ? 'ENLAZADO' : 'OFFLINE', color: systemStatus.supabase ? 'text-green-500' : 'text-white/40' },
+                                { label: 'Almacenamiento Local', val: `${systemStatus.storage.usedKB} KB`, color: 'text-white/80' }
+                            ].map((item, i) => (
+                                <div key={i} className="bg-black/40 border border-white/5 rounded-2xl p-4 flex flex-col gap-1">
+                                    <span className="text-[9px] font-black uppercase text-white/35 tracking-widest">{item.label}</span>
+                                    <span className={`text-xs font-black uppercase ${item.color}`}>{item.val}</span>
+                                </div>
+                            ))}
                          </div>
                     </div>
                 </div>
