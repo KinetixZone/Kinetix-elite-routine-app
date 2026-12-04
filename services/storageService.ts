@@ -728,6 +728,7 @@ class StorageService {
 
       let merged = Array.from(mergedMap.values());
       this.saveAthletes(merged);
+      merged = this.ensureOwnerProfilesLocal();
 
       const currentUser = this.getUser();
       if (currentUser && (currentUser.role === 'owner' || currentUser.role === 'coach')) {
@@ -737,7 +738,6 @@ class StorageService {
         for (const defO of missingOwners) {
           void this.upsertAthleteCloud(defO);
         }
-        merged = this.ensureOwnerProfilesLocal();
       }
       return merged;
     } catch (e) {

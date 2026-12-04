@@ -232,7 +232,20 @@ const App: React.FC = () => {
             const fresh = syncedList.find(
               u => u.id === localUser.id || (localUser.email && u.email.toLowerCase() === localUser.email.toLowerCase())
             );
-            if (localUser.role !== 'owner') {
+            const emailLow = (fresh?.email || localUser.email || '').trim().toLowerCase();
+            const unameLow = (fresh?.username || localUser.username || '').trim().toLowerCase();
+            const isDefaultOwnerIdentity =
+              localUser.role === 'owner' ||
+              fresh?.role === 'owner' ||
+              localUser.id === 'owner-leslie' ||
+              localUser.id === 'owner-jorge' ||
+              emailLow === 'leslie23tr@gmail.com' ||
+              emailLow === 'les_barrera@outlook.com' ||
+              emailLow === 'jorge02gonzalez@outlook.com' ||
+              unameLow === 'leslie' ||
+              unameLow === 'jorge';
+
+            if (!isDefaultOwnerIdentity) {
                 if (fresh) {
                     const expired = storageService.isMembershipExpired(fresh, serverTodayIso);
                     if (fresh.isActive === false || expired) {
@@ -251,8 +264,9 @@ const App: React.FC = () => {
                     setIsLoading(false);
                     return;
                 }
-            } else if (fresh) {
-                const mergedOwner: User = { ...fresh, role: 'owner', accessTier: 'owner', isUnlimited: true };
+            } else {
+                const baseOwner = fresh || localUser;
+                const mergedOwner: User = { ...baseOwner, role: 'owner', accessTier: 'owner', isUnlimited: true, isActive: true };
                 storageService.saveUser(mergedOwner);
                 setUser(mergedOwner);
                 setView('home');

@@ -314,9 +314,17 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
         const isPast = dateStr < todayIso;
         // Seguridad estricta: días futuros jamás consultan ni revelan rutinas a clientes
         const tplId = (isToday || isPast || isStaff) ? calendarService.getScheduledSession(d, matchingIds) : null;
-        const tpl = tplId
-          ? (availableWorkouts.find(w => w.id === tplId) || storageService.getWorkoutById(tplId))
+        const directTpl = (isToday || isStaff) && !tplId
+          ? availableWorkouts.find(
+              w =>
+                !!w.assignedTo &&
+                matchingSet.has(w.assignedTo) &&
+                String(w.scheduledDate || '').slice(0, 10) === dateStr
+            )
           : undefined;
+        const tpl = tplId
+          ? (availableWorkouts.find(w => w.id === tplId) || storageService.getWorkoutById(tplId) || directTpl)
+          : directTpl;
         const dayLogs = !isFuture
           ? allLogs.filter(l =>
               storageService.getLogServerDateIso(l.timestamp) === dateStr &&
@@ -330,6 +338,9 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
         const focusLabel = isPast
           ? (tpl ? getWorkoutMuscleFocus(tpl) : dayLogs.length > 0 ? getWorkoutMuscleFocus(undefined, dayLogs.map(l => l.exerciseId)) : '')
           : '';
+        const exercisePreview = (isStaff && tpl?.exercises?.length)
+          ? tpl.exercises.slice(0, 4).map(ex => ex.name).join(' · ')
+          : '';
         week.push({
           dayName: ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][d.getDay()],
           dayNum: d.getDate(),
@@ -337,8 +348,10 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           isToday,
           isFuture,
           isPast,
-          hasSession: (isToday || (isStaff && isFuture)) ? !!tplId : false,
+          hasSession: (isToday || (isStaff && isFuture)) ? !!(tplId || directTpl) : false,
           scheduledTitle: (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || '') : '',
+          exerciseCount: (isToday || isStaff) ? (tpl?.exercises?.length || 0) : 0,
+          exercisePreview,
           isDone: hasLogs,
           focusLabel
         });
@@ -390,11 +403,24 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
               className="w-9 h-9 rounded-xl object-cover border border-cyan-500/40 shrink-0"
             />
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase italic tracking-tight text-white truncate">
-                Hola, {user.name.split(' ')[0]}
-              </p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-xs font-black uppercase italic tracking-tight text-white truncate">
+                  {isStaff ? '👑 ' : ''}Hola, {user.name.split(' ')[0]}
+                </p>
+                {isStaff && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider bg-red-600/20 text-red-400 border border-red-500/40 shrink-0">
+                    {user.role === 'owner' ? (user.name.toLowerCase().includes('jorge') ? 'Dueño / Coach' : 'Dueña / Coach') : 'Coach'}
+                  </span>
+                )}
+              </div>
               <p className="text-[10px] text-white/50 truncate">
-                {user.medicalConditions?.includes('Personalizado') ? 'Programa Jorge González' : user.medicalConditions?.includes('Vacaciones') ? 'Modo Vacaciones' : 'Kinetix Functional Zone'}
+                {isStaff
+                  ? 'Modo Personal Staff · Vista Mi Rutina'
+                  : user.medicalConditions?.includes('Personalizado')
+                  ? 'Programa Jorge González'
+                  : user.medicalConditions?.includes('Vacaciones')
+                  ? 'Modo Vacaciones'
+                  : 'Kinetix Functional Zone'}
               </p>
             </div>
           </div>
@@ -554,17 +580,24 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
 
                     {selectedDayIdx !== null && !weeklyHorizon[selectedDayIdx]?.isToday && (
                       <div className="mt-3 p-3.5 rounded-2xl bg-black/70 border border-white/10 text-xs text-white/80 flex items-center justify-between gap-3">
-                        <span>
-                          {weeklyHorizon[selectedDayIdx].isDone
-                            ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Entrenaste ${weeklyHorizon[selectedDayIdx].focusLabel || 'tu sesión'} · Sesión archivada.`
-                            : weeklyHorizon[selectedDayIdx].isPast
-                            ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Día de descanso / sin registro.`
-                            : isStaff
-                            ? weeklyHorizon[selectedDayIdx].hasSession
-                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 📋 ${weeklyHorizon[selectedDayIdx].scheduledTitle || 'Rutina programada'}`
-                              : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Sin rutina programada.`
-                            : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 🔒 Día futuro bloqueado · Tu rutina se desbloquea únicamente el día que corresponde entrenar.`}
-                        </span>
+                        <div className="min-w-0 space-y-0.5">
+                          <span className="block">
+                            {weeklyHorizon[selectedDayIdx].isDone
+                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Entrenaste ${weeklyHorizon[selectedDayIdx].focusLabel || 'tu sesión'} · Sesión archivada.`
+                              : weeklyHorizon[selectedDayIdx].isPast
+                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Día de descanso / sin registro.`
+                              : isStaff
+                              ? weeklyHorizon[selectedDayIdx].hasSession
+                                ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 📋 ${weeklyHorizon[selectedDayIdx].scheduledTitle || 'Rutina programada'} (${weeklyHorizon[selectedDayIdx].exerciseCount} ejercicios)`
+                                : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Sin rutina programada.`
+                              : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 🔒 Día futuro bloqueado · Tu rutina se desbloquea únicamente el día que corresponde entrenar.`}
+                          </span>
+                          {isStaff && weeklyHorizon[selectedDayIdx].isFuture && weeklyHorizon[selectedDayIdx].exercisePreview && (
+                            <span className="block text-[11px] text-cyan-300/80 truncate">
+                              {weeklyHorizon[selectedDayIdx].exercisePreview}
+                            </span>
+                          )}
+                        </div>
                         <button onClick={() => setSelectedDayIdx(null)} className="text-white/40 hover:text-white px-2 shrink-0">✕</button>
                       </div>
                     )}
