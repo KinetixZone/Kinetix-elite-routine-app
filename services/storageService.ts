@@ -444,7 +444,7 @@ class StorageService {
   private readonly PENDING_LOGS_KEY = 'kinetix_pending_logs_v1';
   private readonly PENDING_TPLS_KEY = 'kinetix_pending_tpls_v1';
   private readonly TEMPLATES_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
-  private readonly BACKGROUND_REVALIDATE_COOLDOWN_MS = 20_000;
+  private readonly BACKGROUND_REVALIDATE_COOLDOWN_MS = 2_000;
   private templatesInflight = new Map<string, Promise<Workout[]>>();
   private lastBgRevalidateAt = new Map<string, number>();
   private flushInflight: Promise<void> | null = null;
@@ -605,19 +605,54 @@ class StorageService {
     };
   }
 
+  getMatchingUserIds(user?: User | null): string[] {
+    if (!user?.id) return [];
+    const ids = new Set<string>([user.id]);
+    const emailLower = (user.email || '').trim().toLowerCase();
+    const unameLower = (user.username || '').trim().toLowerCase();
+    const ownerAliases = new Set<string>();
+    if (emailLower === 'leslie23tr@gmail.com' || emailLower === 'les_barrera@outlook.com' || unameLower === 'leslie') {
+      ownerAliases.add('owner-leslie');
+      ownerAliases.add('leslie23tr@gmail.com');
+      ownerAliases.add('les_barrera@outlook.com');
+    }
+    if (emailLower === 'jorge02gonzalez@outlook.com' || unameLower === 'jorge') {
+      ownerAliases.add('owner-jorge');
+      ownerAliases.add('jorge02gonzalez@outlook.com');
+    }
+    ownerAliases.forEach(a => {
+      if (a.startsWith('owner-')) ids.add(a);
+    });
+    for (const a of this.getAthletes()) {
+      const aEmail = (a.email || '').trim().toLowerCase();
+      const aUname = (a.username || '').trim().toLowerCase();
+      if (
+        (emailLower && aEmail === emailLower) ||
+        (unameLower && aUname === unameLower) ||
+        (aEmail && ownerAliases.has(aEmail))
+      ) {
+        ids.add(a.id);
+      }
+    }
+    return Array.from(ids);
+  }
+
   ensureOwnerProfilesLocal(): User[] {
     const list = this.getAthletes();
     let changed = false;
     const next = [...list];
     for (const defOwner of DEFAULT_OWNERS) {
-      const exists = next.some(
+      const idx = next.findIndex(
         u =>
           u.id === defOwner.id ||
-          (u.role === 'owner' && u.email.toLowerCase() === defOwner.email.toLowerCase()) ||
-          u.email.toLowerCase() === defOwner.email.toLowerCase()
+          u.email.toLowerCase() === defOwner.email.toLowerCase() ||
+          (u.username && defOwner.username && u.username.toLowerCase() === defOwner.username.toLowerCase())
       );
-      if (!exists) {
+      if (idx < 0) {
         next.unshift(defOwner);
+        changed = true;
+      } else if (next[idx].role !== 'owner') {
+        next[idx] = { ...next[idx], role: 'owner', accessTier: 'owner', isUnlimited: true };
         changed = true;
       }
     }
@@ -634,16 +669,35 @@ class StorageService {
       const { data, error } = await supabase.from('athletes').select('*');
       if (error || !data) return localList;
       const cloudUsers = data.map(row => this.mapRowToUser(row));
-      if (cloudUsers.length === 0) return localList;
 
       const mergedMap = new Map<string, User>();
       localList.forEach(u => mergedMap.set(u.id, u));
       cloudUsers.forEach(cu => {
-        const existing = mergedMap.get(cu.id);
-        mergedMap.set(cu.id, existing ? { ...existing, ...cu } : cu);
+        const byId = mergedMap.get(cu.id);
+        const byEmailKey = !byId
+          ? Array.from(mergedMap.values()).find(u => u.email.toLowerCase() === cu.email.toLowerCase())?.id
+          : undefined;
+        const targetKey = byId ? cu.id : (byEmailKey || cu.id);
+        const existing = mergedMap.get(targetKey);
+        mergedMap.set(targetKey, existing ? { ...existing, ...cu, id: cu.id } : cu);
+        if (byEmailKey && byEmailKey !== cu.id) {
+          mergedMap.delete(byEmailKey);
+        }
       });
-      const merged = Array.from(mergedMap.values());
+
+      let merged = Array.from(mergedMap.values());
       this.saveAthletes(merged);
+
+      const currentUser = this.getUser();
+      if (currentUser && (currentUser.role === 'owner' || currentUser.role === 'coach')) {
+        const missingOwners = DEFAULT_OWNERS.filter(
+          defO => !cloudUsers.some(cu => cu.id === defO.id || cu.email.toLowerCase() === defO.email.toLowerCase())
+        );
+        for (const defO of missingOwners) {
+          void this.upsertAthleteCloud(defO);
+        }
+        merged = this.ensureOwnerProfilesLocal();
+      }
       return merged;
     } catch (e) {
       console.warn('Supabase syncAthletes fallback', e);
@@ -1023,9 +1077,12 @@ class StorageService {
 
     if (athleteId) {
       const serverToday = this.getServerTodayIsoSync();
+      const user = this.getUser();
+      const validIds = user && user.id === athleteId ? new Set(this.getMatchingUserIds(user)) : new Set([athleteId]);
       return localTemplates.filter(
         t =>
-          t.assignedTo === athleteId &&
+          !!t.assignedTo &&
+          validIds.has(t.assignedTo) &&
           (!t.scheduledDate || String(t.scheduledDate).slice(0, 10) <= serverToday)
       );
     }
@@ -1053,21 +1110,33 @@ class StorageService {
       let cloudTemplates: Workout[] = [];
       let cloudFetchOk = false;
       const cutoff30d = this.getLocalTodayIso(new Date(Date.now() - 30 * 86400000));
+      const user = this.getUser();
+      const athleteMatchIds = athleteId
+        ? (user && user.id === athleteId ? this.getMatchingUserIds(user) : [athleteId])
+        : [];
 
       if (isSupabaseConfigured) {
         await this.flushPendingCloudSync();
         try {
           let query = supabase.from('kinetix_templates').select('*');
           if (athleteId) {
-            query = query.eq('assignedTo', athleteId);
+            query = athleteMatchIds.length > 1
+              ? query.in('assignedTo', athleteMatchIds)
+              : query.eq('assignedTo', athleteId);
           } else {
-            // Ventana ligera para Coach/Dueños: Plantillas maestras + personalizadas recientes (>= 30 días)
             query = query.or(`isTemplate.eq.true,scheduledDate.gte.${cutoff30d},scheduledDate.is.null`);
           }
           const { data, error } = await query;
           if (!error && data) {
             cloudTemplates = data as Workout[];
             cloudFetchOk = true;
+          } else if (error) {
+            console.warn('kinetix_templates scoped query fallback:', error.message);
+            const fallbackRes = await supabase.from('kinetix_templates').select('*');
+            if (!fallbackRes.error && fallbackRes.data) {
+              cloudTemplates = fallbackRes.data as Workout[];
+              cloudFetchOk = true;
+            }
           }
         } catch (e) {
           console.warn('Supabase Fetch Error, usando caché local', e);
@@ -1079,15 +1148,16 @@ class StorageService {
 
       if (athleteId) {
         const serverToday = this.getServerTodayIsoSync();
+        const matchSet = new Set(athleteMatchIds);
         const isAllowedForAthlete = (t: Workout) =>
           !isSystemTemplateRow(t.id) &&
-          t.assignedTo === athleteId &&
+          !!t.assignedTo &&
+          matchSet.has(t.assignedTo) &&
           (!t.scheduledDate || String(t.scheduledDate).slice(0, 10) <= serverToday);
         const map = new Map<string, Workout>();
         localScoped.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
         cloudTemplates.filter(isAllowedForAthlete).forEach(t => map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout));
         const athleteOnly = Array.from(map.values());
-        // Guardar en caché aislada del atleta para no sobrescribir las rutinas maestras del coach/dueña
         localStorage.setItem(this.getTemplatesStorageKey(athleteId), JSON.stringify(athleteOnly));
         this.writeTemplatesCacheMeta(scopeKey);
         return athleteOnly;
@@ -1114,7 +1184,6 @@ class StorageService {
       localStorage.setItem(KEYS.WORKOUT_TEMPLATES, JSON.stringify(merged));
       this.writeTemplatesCacheMeta(scopeKey);
 
-      // Si existen rutinas maestras locales creadas sin subir aún a Supabase, respaldarlas en segundo plano
       if (isSupabaseConfigured && cloudFetchOk) {
         const unsyncedMasters = localScoped.filter(
           t => !isSystemTemplateRow(t.id) && !deletedIds.has(t.id) && t.isTemplate !== false && !cloudIdSet.has(t.id) && !PRESET_WORKOUT_TEMPLATES.some(p => p.id === t.id)
@@ -1137,7 +1206,7 @@ class StorageService {
 
   // Estrategia Stale-While-Revalidate (expiración 24h):
   // 1) Si hay caché vigente (<24h), responde al instante desde localStorage y revalida Supabase en segundo plano.
-  // 2) Si expiró (>24h) o no existe caché para ese usuario, sincroniza directo desde Supabase.
+  // 2) Si expiró (>24h), forceCloud=true o no existe caché, sincroniza directo desde Supabase.
   async getTemplates(
     athleteId?: string,
     options?: { forceCloud?: boolean; onRevalidate?: (fresh: Workout[]) => void }
@@ -1164,6 +1233,7 @@ class StorageService {
       return cachedList;
     }
 
+    this.lastBgRevalidateAt.set(scopeKey, Date.now());
     return this.syncTemplatesFromCloud(athleteId);
   }
 

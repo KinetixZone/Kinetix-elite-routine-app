@@ -3,6 +3,7 @@ import { Exercise } from '../../types/kinetix';
 import { storageService } from '../../services/storageService';
 import { getYoutubeEmbedUrl, getYoutubeVideoId } from '../../lib/youtube';
 import { exportExercisesToCSV, downloadExercisesTemplateCSV, parseExercisesFromCSV, exportExercisesToXML } from '../../lib/csvExport';
+import { registerBackHandler } from '../../lib/backInterceptor';
 
 // --- SUB-COMPONENT: VIDEO MODAL ---
 const ExerciseVideoModal: React.FC<{ url: string; onClose: () => void }> = ({ url, onClose }) => {
@@ -149,6 +150,25 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
     setExercises(storageService.getExercises());
     storageService.syncExercisesFromCloud().then(setExercises);
   }, []);
+
+  useEffect(() => {
+    if (!viewVideo && editingEx === null && (!onBack || isEmbedded)) return;
+    return registerBackHandler(() => {
+      if (viewVideo) {
+        setViewVideo(null);
+        return true;
+      }
+      if (editingEx !== null) {
+        setEditingEx(null);
+        return true;
+      }
+      if (onBack && !isEmbedded) {
+        onBack();
+        return true;
+      }
+      return false;
+    });
+  }, [viewVideo, editingEx, onBack, isEmbedded]);
 
   const showToast = (msg: string) => {
     setStatusMsg(msg);

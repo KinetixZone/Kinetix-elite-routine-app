@@ -1,10 +1,20 @@
-
 import { CalendarEvent, Workout, User } from '../types/kinetix';
 import { storageService } from './storageService';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 
 class CalendarService {
   private STORAGE_KEY = 'kinetix_calendar';
+  private PENDING_UPSERT_KEY = 'kinetix_pending_cal_v1';
+  private PENDING_DELETE_KEY = 'kinetix_pending_cal_del_v1';
+  private flushInflight: Promise<void> | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        void this.flushPendingCalendarSync();
+      });
+    }
+  }
 
   getLocalDateStr(date: Date): string {
     const y = date.getFullYear();
@@ -28,9 +38,8 @@ class CalendarService {
     };
   }
 
-  private pushEventsToCloud(eventsToPush: CalendarEvent[]) {
-    if (!isSupabaseConfigured || eventsToPush.length === 0) return;
-    const rows = eventsToPush.map(e => ({
+  private toCloudRow(e: CalendarEvent) {
+    return {
       id: e.id,
       type: e.type,
       title: e.title,
@@ -41,29 +50,154 @@ class CalendarService {
       athlete_ids: e.athleteIds,
       workout_template_id: e.workoutTemplateId || null,
       location: e.location || null
-    }));
-    supabase.from('kinetix_calendar').upsert(rows).then(({ error }) => {
-      if (error) console.warn('Calendar cloud upsert skipped:', error.message);
-    });
+    };
   }
 
-  async syncCalendarFromCloud(athleteId?: string): Promise<CalendarEvent[]> {
+  private getPendingUpserts(): CalendarEvent[] {
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.PENDING_UPSERT_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private queuePendingUpserts(evts: CalendarEvent[]) {
+    if (!evts.length) return;
+    try {
+      const map = new Map<string, CalendarEvent>();
+      this.getPendingUpserts().forEach(e => map.set(e.id, e));
+      evts.forEach(e => map.set(e.id, e));
+      localStorage.setItem(this.PENDING_UPSERT_KEY, JSON.stringify(Array.from(map.values()).slice(-200)));
+    } catch {}
+  }
+
+  private dequeuePendingUpserts(ids: string[]) {
+    if (!ids.length) return;
+    try {
+      const idSet = new Set(ids);
+      const next = this.getPendingUpserts().filter(e => !idSet.has(e.id));
+      if (next.length === 0) localStorage.removeItem(this.PENDING_UPSERT_KEY);
+      else localStorage.setItem(this.PENDING_UPSERT_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  private getPendingDeletes(): string[] {
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.PENDING_DELETE_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private queuePendingDeletes(ids: string[]) {
+    if (!ids.length) return;
+    try {
+      const idSet = new Set([...this.getPendingDeletes(), ...ids]);
+      localStorage.setItem(this.PENDING_DELETE_KEY, JSON.stringify(Array.from(idSet).slice(-200)));
+      this.dequeuePendingUpserts(ids);
+    } catch {}
+  }
+
+  async flushPendingCalendarSync(): Promise<void> {
+    if (!isSupabaseConfigured || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    if (this.flushInflight) return this.flushInflight;
+
+    this.flushInflight = (async () => {
+      const pendingDel = this.getPendingDeletes();
+      if (pendingDel.length > 0) {
+        try {
+          const { error } = await supabase.from('kinetix_calendar').delete().in('id', pendingDel);
+          if (!error) localStorage.removeItem(this.PENDING_DELETE_KEY);
+        } catch {}
+      }
+
+      const pendingUp = this.getPendingUpserts();
+      if (pendingUp.length > 0) {
+        try {
+          const { error } = await supabase.from('kinetix_calendar').upsert(pendingUp.map(e => this.toCloudRow(e)));
+          if (!error) localStorage.removeItem(this.PENDING_UPSERT_KEY);
+        } catch {}
+      }
+    })().finally(() => {
+      this.flushInflight = null;
+    });
+
+    return this.flushInflight;
+  }
+
+  async pushEventsToCloudAsync(eventsToPush: CalendarEvent[]): Promise<{ synced: boolean; error?: string }> {
+    if (!eventsToPush.length) return { synced: true };
+    if (!isSupabaseConfigured) return { synced: true };
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      this.queuePendingUpserts(eventsToPush);
+      return { synced: false, error: 'Sin conexión a internet (en cola para subir al reconectar)' };
+    }
+    try {
+      const rows = eventsToPush.map(e => this.toCloudRow(e));
+      const { error } = await supabase.from('kinetix_calendar').upsert(rows);
+      if (error) {
+        console.warn('Calendar cloud upsert error:', error.message);
+        this.queuePendingUpserts(eventsToPush);
+        return { synced: false, error: error.message };
+      }
+      this.dequeuePendingUpserts(eventsToPush.map(e => e.id));
+      return { synced: true };
+    } catch (e: any) {
+      this.queuePendingUpserts(eventsToPush);
+      return { synced: false, error: e?.message || 'Error de red al subir calendario' };
+    }
+  }
+
+  private pushEventsToCloud(eventsToPush: CalendarEvent[]) {
+    void this.pushEventsToCloudAsync(eventsToPush);
+  }
+
+  private async deleteEventsFromCloudAsync(ids: string[]): Promise<void> {
+    if (!ids.length || !isSupabaseConfigured) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      this.queuePendingDeletes(ids);
+      return;
+    }
+    try {
+      const { error } = await supabase.from('kinetix_calendar').delete().in('id', ids);
+      if (error) {
+        this.queuePendingDeletes(ids);
+      }
+    } catch {
+      this.queuePendingDeletes(ids);
+    }
+  }
+
+  async syncCalendarFromCloud(athleteIdOrIds?: string | string[]): Promise<CalendarEvent[]> {
     const local = this.getEvents();
     if (!isSupabaseConfigured) return local;
     try {
+      await this.flushPendingCalendarSync();
       const cutoffDate = new Date(Date.now() - 30 * 86400000);
       const cutoffIso = this.getLocalDateStr(cutoffDate);
       const { data, error } = await supabase
         .from('kinetix_calendar')
         .select('*')
         .gte('start_at', cutoffIso);
-      if (error || !data) return local;
+      if (error || !data) {
+        if (error) console.warn('syncCalendarFromCloud error:', error.message);
+        return local;
+      }
+
       const cloudEvents = data.map(r => this.mapRowToEvent(r));
       const serverTodayIso = storageService.getServerTodayIsoSync();
       const isClientUser = storageService.getUser()?.role === 'client';
-      const filtered = athleteId
+      const idFilterList = Array.isArray(athleteIdOrIds)
+        ? athleteIdOrIds.filter(Boolean)
+        : athleteIdOrIds
+        ? [athleteIdOrIds]
+        : null;
+
+      const filteredCloud = idFilterList
         ? cloudEvents.filter(e => {
-            if (!e.athleteIds.includes(athleteId)) return false;
+            if (!e.athleteIds.some(aid => idFilterList.includes(aid))) return false;
             if (isClientUser) {
               const evtDay = String(e.start || '').slice(0, 10);
               return !evtDay || evtDay <= serverTodayIso;
@@ -72,16 +206,22 @@ class CalendarService {
           })
         : cloudEvents;
 
+      const pendingDeleteSet = new Set(this.getPendingDeletes());
+      const pendingUpserts = this.getPendingUpserts();
+
+      // La nube es autoritativa para eventos >= cutoffIso, manteniendo cualquier evento local aún pendiente de subir
       const map = new Map<string, CalendarEvent>();
-      local
-        .filter(e => {
-          const d = (e.start || '').slice(0, 10);
-          if (d < cutoffIso) return false;
-          if (isClientUser && d > serverTodayIso) return false;
-          return true;
-        })
-        .forEach(e => map.set(e.id, e));
-      filtered.forEach(ce => map.set(ce.id, ce));
+      filteredCloud.forEach(ce => {
+        if (!pendingDeleteSet.has(ce.id)) map.set(ce.id, ce);
+      });
+      pendingUpserts.forEach(pe => {
+        const d = (pe.start || '').slice(0, 10);
+        if (d < cutoffIso) return;
+        if (isClientUser && d > serverTodayIso) return;
+        if (idFilterList && !pe.athleteIds.some(aid => idFilterList.includes(aid))) return;
+        map.set(pe.id, pe);
+      });
+
       const merged = Array.from(map.values());
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(merged));
       return merged;
@@ -105,99 +245,104 @@ class CalendarService {
     this.pushEventsToCloud([event]);
   }
 
+  async saveEventAsync(event: CalendarEvent): Promise<{ synced: boolean; error?: string }> {
+    const events = this.getEvents().filter(e => e.id !== event.id);
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify([...events, event]));
+    return this.pushEventsToCloudAsync([event]);
+  }
+
   deleteEvent(eventId: string) {
     const events = this.getEvents().filter(e => e.id !== eventId);
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
-    if (isSupabaseConfigured) {
-      supabase.from('kinetix_calendar').delete().eq('id', eventId).then(({ error }) => {
-        if (error) console.warn('Calendar delete skipped:', error.message);
-      });
-    }
+    this.dequeuePendingUpserts([eventId]);
+    void this.deleteEventsFromCloudAsync([eventId]);
   }
 
   clearDaySessions(athleteId: string, dateStr: string) {
     const all = this.getEvents();
     const toDelete: string[] = [];
     const events = all.filter(e => {
-        const eDate = e.start.split('T')[0];
-        const isTargetDay = eDate === dateStr;
-        const isTargetAthlete = e.athleteIds.includes(athleteId);
-        const isWorkout = e.type === 'workout';
-        if (isTargetDay && isTargetAthlete && isWorkout) {
-          toDelete.push(e.id);
-          return false;
-        }
-        return true;
+      const eDate = e.start.split('T')[0];
+      const isTargetDay = eDate === dateStr;
+      const isTargetAthlete = e.athleteIds.includes(athleteId);
+      const isWorkout = e.type === 'workout';
+      if (isTargetDay && isTargetAthlete && isWorkout) {
+        toDelete.push(e.id);
+        return false;
+      }
+      return true;
     });
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
-    if (isSupabaseConfigured && toDelete.length > 0) {
-      supabase.from('kinetix_calendar').delete().in('id', toDelete).then(() => {});
+    if (toDelete.length > 0) {
+      this.dequeuePendingUpserts(toDelete);
+      void this.deleteEventsFromCloudAsync(toDelete);
     }
   }
 
-  getScheduledSession(date: Date, userId: string): string | null {
+  getScheduledSession(date: Date, userIdOrIds: string | string[]): string | null {
     const events = this.getEvents();
     const targetDateStr = this.getLocalDateStr(date);
     if (storageService.getUser()?.role === 'client' && targetDateStr > storageService.getServerTodayIsoSync()) {
       return null;
     }
 
+    const ids = Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds];
     const session = events.find(e => {
-        const eventDateStr = e.start.split('T')[0];
-        return eventDateStr === targetDateStr && e.athleteIds.includes(userId) && e.type === 'workout';
+      const eventDateStr = e.start.split('T')[0];
+      return eventDateStr === targetDateStr && e.athleteIds.some(aid => ids.includes(aid)) && e.type === 'workout';
     });
 
     return session?.workoutTemplateId || null;
   }
 
   batchScheduleVenue(athleteId: string, startDateStr: string, weeks: number, targetDays: number[], isVenue: boolean): number {
-      const events = this.getEvents();
-      const pushed: CalendarEvent[] = [];
-      let count = 0;
-      const baseDate = new Date(`${startDateStr}T12:00:00`); 
+    const events = this.getEvents();
+    const pushed: CalendarEvent[] = [];
+    let count = 0;
+    const baseDate = new Date(`${startDateStr}T12:00:00`);
 
-      for (let w = 0; w < weeks; w++) {
-          targetDays.forEach(dayIdx => {
-              const currentBase = new Date(baseDate);
-              currentBase.setDate(baseDate.getDate() + (w * 7));
-              const diff = dayIdx - currentBase.getDay();
-              const targetDate = new Date(currentBase);
-              targetDate.setDate(currentBase.getDate() + diff);
-              
-              const targetStr = this.getLocalDateStr(targetDate);
-              
-              const existingIdx = events.findIndex(e => e.start.startsWith(targetStr) && e.athleteIds.includes(athleteId));
+    for (let w = 0; w < weeks; w++) {
+      targetDays.forEach(dayIdx => {
+        const currentBase = new Date(baseDate);
+        currentBase.setDate(baseDate.getDate() + (w * 7));
+        const diff = dayIdx - currentBase.getDay();
+        const targetDate = new Date(currentBase);
+        targetDate.setDate(currentBase.getDate() + diff);
 
-              if (existingIdx >= 0) {
-                  events[existingIdx].location = isVenue ? 'Kinetix Functional Zone' : undefined;
-                  pushed.push(events[existingIdx]);
-                  count++;
-              } else if (isVenue) {
-                  const id = `class-${athleteId}-${targetStr}`;
-                  const newEvent: CalendarEvent = {
-                      id: `evt-${id}`,
-                      type: 'workout',
-                      title: 'Kinetix Class',
-                      start: `${targetStr}T12:00:00`,
-                      end: `${targetStr}T13:00:00`,
-                      allDay: true,
-                      coachId: 'system',
-                      athleteIds: [athleteId],
-                      workoutTemplateId: id,
-                      location: 'Kinetix Functional Zone'
-                  };
-                  storageService.saveUserSpecificWorkout({
-                      id: id, name: 'Kinetix Class', day: 1, exercises: [], isTemplate: false, scheduledDate: targetStr
-                  });
-                  events.push(newEvent);
-                  pushed.push(newEvent);
-                  count++;
-              }
+        const targetStr = this.getLocalDateStr(targetDate);
+
+        const existingIdx = events.findIndex(e => e.start.startsWith(targetStr) && e.athleteIds.includes(athleteId));
+
+        if (existingIdx >= 0) {
+          events[existingIdx].location = isVenue ? 'Kinetix Functional Zone' : undefined;
+          pushed.push(events[existingIdx]);
+          count++;
+        } else if (isVenue) {
+          const id = `class-${athleteId}-${targetStr}`;
+          const newEvent: CalendarEvent = {
+            id: `evt-${id}`,
+            type: 'workout',
+            title: 'Kinetix Class',
+            start: `${targetStr}T12:00:00`,
+            end: `${targetStr}T13:00:00`,
+            allDay: true,
+            coachId: 'system',
+            athleteIds: [athleteId],
+            workoutTemplateId: id,
+            location: 'Kinetix Functional Zone'
+          };
+          void storageService.saveUserSpecificWorkout({
+            id: id, name: 'Kinetix Class', day: 1, exercises: [], isTemplate: false, scheduledDate: targetStr
           });
-      }
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
-      this.pushEventsToCloud(pushed);
-      return count;
+          events.push(newEvent);
+          pushed.push(newEvent);
+          count++;
+        }
+      });
+    }
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
+    this.pushEventsToCloud(pushed);
+    return count;
   }
 
   projectDateRange(
@@ -208,7 +353,13 @@ class CalendarService {
     endStr: string,
     location?: string,
     options?: { preserveExisting?: boolean }
-  ): { success: boolean; added: number; skipped: number; message: string } {
+  ): {
+    success: boolean;
+    added: number;
+    skipped: number;
+    message: string;
+    cloudPromise?: Promise<{ synced: boolean; error?: string }>;
+  } {
     let events = this.getEvents();
     const pushed: CalendarEvent[] = [];
     const replacedIds: string[] = [];
@@ -249,7 +400,6 @@ class CalendarService {
             continue;
           }
           if (e.athleteIds.length > 1) {
-            // Evento compartido: remover solo a este usuario sin borrarlo para los demás
             const detached = { ...e, athleteIds: e.athleteIds.filter(id => id !== user.id) };
             nextEvents.push(detached);
             pushed.push(detached);
@@ -279,64 +429,86 @@ class CalendarService {
     }
 
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
-    if (isSupabaseConfigured && replacedIds.length > 0) {
-      supabase.from('kinetix_calendar').delete().in('id', replacedIds).then(() => {});
-    }
-    this.pushEventsToCloud(pushed);
-    return { success: true, added, skipped, message: 'Proyección exitosa' };
+    const cloudPromise = (async () => {
+      if (replacedIds.length > 0) {
+        await this.deleteEventsFromCloudAsync(replacedIds);
+      }
+      return this.pushEventsToCloudAsync(pushed);
+    })();
+    return { success: true, added, skipped, message: 'Proyección exitosa', cloudPromise };
+  }
+
+  async projectDateRangeAsync(
+    template: Workout,
+    user: User,
+    days: number[],
+    startStr: string,
+    endStr: string,
+    location?: string,
+    options?: { preserveExisting?: boolean }
+  ): Promise<{ success: boolean; added: number; skipped: number; message: string; synced: boolean; error?: string }> {
+    const res = this.projectDateRange(template, user, days, startStr, endStr, location, options);
+    const cloud = res.cloudPromise ? await res.cloudPromise : { synced: true };
+    return {
+      success: res.success,
+      added: res.added,
+      skipped: res.skipped,
+      message: res.message,
+      synced: cloud.synced,
+      error: cloud.error
+    };
   }
 
   projectMesocycle(template: Workout, user: User, days: number[], startStr: string, weeks: number, location?: string, offsetDays: number = 0): any {
-      let events = this.getEvents();
-      const pushed: CalendarEvent[] = [];
-      const replacedIds: string[] = [];
-      const baseDate = new Date(`${startStr}T12:00:00`);
-      baseDate.setDate(baseDate.getDate() + offsetDays);
-      
-      let added = 0;
-      const eventTitle = template.publicTitle || template.name;
+    let events = this.getEvents();
+    const pushed: CalendarEvent[] = [];
+    const replacedIds: string[] = [];
+    const baseDate = new Date(`${startStr}T12:00:00`);
+    baseDate.setDate(baseDate.getDate() + offsetDays);
 
-      for(let w=0; w<weeks; w++) {
-          days.forEach(dayIdx => {
-              const currentBase = new Date(baseDate);
-              currentBase.setDate(baseDate.getDate() + (w*7));
-              
-              const diff = dayIdx - currentBase.getDay();
-              const targetDate = new Date(currentBase);
-              targetDate.setDate(currentBase.getDate() + diff);
-              
-              const dateStr = this.getLocalDateStr(targetDate);
+    let added = 0;
+    const eventTitle = template.publicTitle || template.name;
 
-              // Reemplazar asignación previa en ese día para ese atleta para evitar asignaciones mudas
-              events = events.filter(e => {
-                const sameDayAthlete = e.start.startsWith(dateStr) && e.athleteIds.includes(user.id) && e.type === 'workout';
-                if (sameDayAthlete) replacedIds.push(e.id);
-                return !sameDayAthlete;
-              });
+    for (let w = 0; w < weeks; w++) {
+      days.forEach(dayIdx => {
+        const currentBase = new Date(baseDate);
+        currentBase.setDate(baseDate.getDate() + (w * 7));
 
-              const newEvt: CalendarEvent = {
-                  id: `meso-${user.id}-${dateStr}-${template.id}`,
-                  type: 'workout',
-                  title: eventTitle,
-                  start: `${dateStr}T12:00:00`,
-                  end: `${dateStr}T13:00:00`,
-                  allDay: true,
-                  coachId: 'jorge',
-                  athleteIds: [user.id],
-                  workoutTemplateId: template.id,
-                  location: location
-              };
-              events.push(newEvt);
-              pushed.push(newEvt);
-              added++;
-          });
-      }
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
-      if (isSupabaseConfigured && replacedIds.length > 0) {
-        supabase.from('kinetix_calendar').delete().in('id', replacedIds).then(() => {});
-      }
-      this.pushEventsToCloud(pushed);
-      return { success: true, added, message: 'Proyección exitosa' };
+        const diff = dayIdx - currentBase.getDay();
+        const targetDate = new Date(currentBase);
+        targetDate.setDate(currentBase.getDate() + diff);
+
+        const dateStr = this.getLocalDateStr(targetDate);
+
+        events = events.filter(e => {
+          const sameDayAthlete = e.start.startsWith(dateStr) && e.athleteIds.includes(user.id) && e.type === 'workout';
+          if (sameDayAthlete) replacedIds.push(e.id);
+          return !sameDayAthlete;
+        });
+
+        const newEvt: CalendarEvent = {
+          id: `meso-${user.id}-${dateStr}-${template.id}`,
+          type: 'workout',
+          title: eventTitle,
+          start: `${dateStr}T12:00:00`,
+          end: `${dateStr}T13:00:00`,
+          allDay: true,
+          coachId: 'jorge',
+          athleteIds: [user.id],
+          workoutTemplateId: template.id,
+          location: location
+        };
+        events.push(newEvt);
+        pushed.push(newEvt);
+        added++;
+      });
+    }
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
+    if (replacedIds.length > 0) {
+      void this.deleteEventsFromCloudAsync(replacedIds);
+    }
+    this.pushEventsToCloud(pushed);
+    return { success: true, added, message: 'Proyección exitosa' };
   }
 }
 

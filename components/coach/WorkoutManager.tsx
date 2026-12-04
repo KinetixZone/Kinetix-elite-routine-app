@@ -5,6 +5,7 @@ import { calendarService } from '../../services/calendarService';
 import { ExerciseBlockEditor } from './ExerciseBlockEditor';
 import { ExerciseLibrary } from '../admin/ExerciseLibrary';
 import { exportWorkoutsToCSV, downloadWorkoutsTemplateCSV, parseWorkoutsFromCSV, exportWorkoutsToXML } from '../../lib/csvExport';
+import { registerBackHandler } from '../../lib/backInterceptor';
 
 export const WorkoutManager: React.FC = () => {
   const [view, setView] = useState<'list' | 'editor' | 'assign' | 'meso' | 'library'>('list');
@@ -68,6 +69,22 @@ export const WorkoutManager: React.FC = () => {
 
   useEffect(() => { refreshData(); }, []);
   useEffect(() => { setTplPage(1); }, [tplSearch, categoryFilter, tagFilter, durationFilter]);
+  useEffect(() => {
+    if (!archivePreview && view === 'list') return;
+    return registerBackHandler(() => {
+      if (archivePreview) {
+        setArchivePreview(null);
+        return true;
+      }
+      if (view !== 'list') {
+        setIsViewOnly(false);
+        setView('list');
+        void refreshData();
+        return true;
+      }
+      return false;
+    });
+  }, [view, archivePreview]);
 
   const TAG_OPTIONS = [
     { id: 'fuerza', label: '💪 Fuerza', badgeClass: 'bg-red-500/15 border-red-500/35 text-red-300' },
@@ -151,15 +168,25 @@ export const WorkoutManager: React.FC = () => {
   };
 
   const refreshData = async () => {
-    const [all, cloudAthletes, syncedExercises] = await Promise.all([
+    setAthletes(storageService.ensureOwnerProfilesLocal());
+    let cloudTemplatesArrived = false;
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const [all, , syncedExercises] = await Promise.all([
       storageService.getTemplates(undefined, {
-        onRevalidate: (fresh) => setTemplates(fresh.filter(t => t.isTemplate !== false))
+        forceCloud: isOnline,
+        onRevalidate: (fresh) => {
+          cloudTemplatesArrived = true;
+          setTemplates(fresh.filter(t => t.isTemplate !== false));
+        }
       }),
       storageService.syncAthletesFromCloud(),
-      storageService.syncExercisesFromCloud()
+      storageService.syncExercisesFromCloud(),
+      calendarService.syncCalendarFromCloud()
     ]);
-    setTemplates(all.filter(t => t.isTemplate !== false));
-    setAthletes(cloudAthletes);
+    if (!cloudTemplatesArrived) {
+      setTemplates(all.filter(t => t.isTemplate !== false));
+    }
+    setAthletes(storageService.ensureOwnerProfilesLocal());
     setLibraryExercises(syncedExercises);
     setExerciseCount(syncedExercises.length);
   };
@@ -223,13 +250,9 @@ export const WorkoutManager: React.FC = () => {
     setEditingTemplate(prev);
   };
 
-  const handleSaveTemplate = async () => {
-    if (!editingTemplate || !editingTemplate.name.trim()) {
-      setErrorMsg('Ingresa un nombre para la rutina antes de guardar.');
-      setTimeout(() => setErrorMsg(null), 3500);
-      return;
-    }
-    const prepared: Workout = JSON.parse(JSON.stringify(editingTemplate));
+  const prepareTemplateForSave = (tpl: Workout): Workout => {
+    const prepared: Workout = JSON.parse(JSON.stringify(tpl));
+    prepared.isTemplate = true;
     if (Array.isArray(prepared.exercises) && prepared.exercises.length > 0) {
       prepared.exercises = prepared.exercises.map((ex, idx) => {
         if (idx === 0) {
@@ -245,6 +268,16 @@ export const WorkoutManager: React.FC = () => {
         return copy;
       });
     }
+    return prepared;
+  };
+
+  const handleSaveTemplate = async () => {
+    if (!editingTemplate || !editingTemplate.name.trim()) {
+      setErrorMsg('Ingresa un nombre para la rutina antes de guardar.');
+      setTimeout(() => setErrorMsg(null), 3500);
+      return;
+    }
+    const prepared = prepareTemplateForSave(editingTemplate);
     pushListUndo(templates);
     const saveRes = await storageService.saveTemplate(prepared);
     await refreshData();
@@ -252,9 +285,10 @@ export const WorkoutManager: React.FC = () => {
     setEditingTemplate(null);
     setEditorUndoStack([]);
     if (saveRes && !saveRes.synced) {
-      notify(`⚠️ "${prepared.name}" guardada localmente, pero falló Supabase (${saveRes.error || 'red'}).`);
+      setErrorMsg(`"${prepared.name}" guardada solo local (${saveRes.error || 'falló nube Supabase'}).`);
+      setTimeout(() => setErrorMsg(null), 6000);
     } else {
-      notify(`✅ Rutina "${prepared.name}" guardada y sincronizada.`);
+      notify(`✅ Rutina "${prepared.name}" guardada y sincronizada en la nube.`);
     }
   };
 
@@ -404,6 +438,12 @@ export const WorkoutManager: React.FC = () => {
           return;
       }
       
+      const cloudErrors: string[] = [];
+      if (assignTarget.isTemplate !== false) {
+          const masterSync = await storageService.saveTemplate(prepareTemplateForSave(assignTarget));
+          if (!masterSync.synced && masterSync.error) cloudErrors.push(masterSync.error);
+      }
+
       for (const athleteId of selectedAthleteIds) {
           const personDays = getEffectiveDaysForPerson(athleteId);
           const mesocycleSessions = storageService.cloneWithProgression(
@@ -415,13 +455,15 @@ export const WorkoutManager: React.FC = () => {
           );
 
           for (const session of mesocycleSessions) {
-              await storageService.saveTemplate(session);
+              const sRes = await storageService.saveTemplate(session);
+              if (!sRes.synced && sRes.error) cloudErrors.push(sRes.error);
           }
 
-          mesocycleSessions.forEach((session, weekIdx) => {
+          for (let weekIdx = 0; weekIdx < mesocycleSessions.length; weekIdx++) {
+              const session = mesocycleSessions[weekIdx];
               const weekStart = addDaysIso(projConfig.startDate, weekIdx * 7);
               const weekEnd = addDaysIso(weekStart, 6) < projConfig.endDate ? addDaysIso(weekStart, 6) : projConfig.endDate;
-              calendarService.projectDateRange(
+              const calRes = await calendarService.projectDateRangeAsync(
                   session,
                   { id: athleteId } as any,
                   personDays,
@@ -430,11 +472,17 @@ export const WorkoutManager: React.FC = () => {
                   undefined,
                   { preserveExisting: projConfig.preserveExisting }
               );
-          });
+              if (!calRes.synced && calRes.error) cloudErrors.push(calRes.error);
+          }
       }
 
       await refreshData();
-      notify(`✅ Mesociclo (${projConfig.startDate} → ${projConfig.endDate}) desplegado para ${selectedAthleteIds.length} persona(s).`);
+      if (cloudErrors.length > 0) {
+          setErrorMsg(`Guardado local, pero falló nube Supabase: ${cloudErrors[0]}`);
+          setTimeout(() => setErrorMsg(null), 6500);
+      } else {
+          notify(`✅ Mesociclo (${projConfig.startDate} → ${projConfig.endDate}) sincronizado en nube para ${selectedAthleteIds.length} persona(s).`);
+      }
       setView('list');
       setSelectedAthleteIds([]);
   };
@@ -456,6 +504,13 @@ export const WorkoutManager: React.FC = () => {
       
       let totalScheduled = 0;
       let totalSkipped = 0;
+      const cloudErrors: string[] = [];
+
+      if (assignTarget.isTemplate !== false) {
+          const masterSync = await storageService.saveTemplate(prepareTemplateForSave(assignTarget));
+          if (!masterSync.synced && masterSync.error) cloudErrors.push(masterSync.error);
+      }
+
       for (const athleteId of selectedAthleteIds) {
           const instance: Workout = JSON.parse(JSON.stringify(assignTarget));
           instance.id = `direct-${athleteId}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -465,10 +520,12 @@ export const WorkoutManager: React.FC = () => {
             instance.scheduledDate = projConfig.startDate;
           }
           
-          await storageService.saveTemplate(instance);
+          const tplRes = await storageService.saveTemplate(instance);
+          if (!tplRes.synced && tplRes.error) cloudErrors.push(tplRes.error);
+
           if (projConfig.useCalendar) {
             const personDays = getEffectiveDaysForPerson(athleteId);
-            const res = calendarService.projectDateRange(
+            const res = await calendarService.projectDateRangeAsync(
                 instance, 
                 { id: athleteId } as any, 
                 personDays,
@@ -479,9 +536,9 @@ export const WorkoutManager: React.FC = () => {
             );
             totalScheduled += res.added;
             totalSkipped += res.skipped;
+            if (!res.synced && res.error) cloudErrors.push(res.error);
           } else {
-            // Asignación directa de 1 solo día sin propagación multi-semana
-            const res = calendarService.projectDateRange(
+            const res = await calendarService.projectDateRangeAsync(
                 instance,
                 { id: athleteId } as any,
                 [new Date(`${projConfig.startDate}T12:00:00`).getDay()],
@@ -492,14 +549,20 @@ export const WorkoutManager: React.FC = () => {
             );
             totalScheduled += res.added;
             totalSkipped += res.skipped;
+            if (!res.synced && res.error) cloudErrors.push(res.error);
           }
       }
       
-      notify(
-        projConfig.useCalendar
-          ? `✅ Propagada a ${selectedAthleteIds.length} persona(s) · ${totalScheduled} sesiones (${projConfig.startDate} → ${projConfig.endDate})${totalSkipped > 0 ? ` · ${totalSkipped} días ocupados respetados` : ''}.`
-          : `⚡ Asignada para el día ${projConfig.startDate} a ${selectedAthleteIds.length} persona(s).`
-      );
+      if (cloudErrors.length > 0) {
+          setErrorMsg(`Asignado local (${totalScheduled} sesiones), pero falló subida a Supabase: ${cloudErrors[0]}`);
+          setTimeout(() => setErrorMsg(null), 6500);
+      } else {
+          notify(
+            projConfig.useCalendar
+              ? `✅ Propagada y sincronizada en nube a ${selectedAthleteIds.length} persona(s) · ${totalScheduled} sesiones (${projConfig.startDate} → ${projConfig.endDate})${totalSkipped > 0 ? ` · ${totalSkipped} días ocupados respetados` : ''}.`
+              : `⚡ Asignada y sincronizada para hoy ${projConfig.startDate} a ${selectedAthleteIds.length} persona(s).`
+          );
+      }
       await refreshData();
       setView('list');
       setSelectedAthleteIds([]);
@@ -677,9 +740,14 @@ export const WorkoutManager: React.FC = () => {
                   <button
                     type="button"
                     onClick={async () => {
-                      await storageService.saveTemplate(editingTemplate);
+                      const prepared = prepareTemplateForSave(editingTemplate);
+                      const saveRes = await storageService.saveTemplate(prepared);
+                      if (!saveRes.synced) {
+                        setErrorMsg(`No se pudo subir a Supabase (${saveRes.error || 'red'}), revisa conexión.`);
+                        setTimeout(() => setErrorMsg(null), 5000);
+                      }
                       await refreshData();
-                      openAssignOrMeso(editingTemplate, 'assign');
+                      openAssignOrMeso(prepared, 'assign');
                     }}
                     className="px-5 py-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-[10px] font-black uppercase tracking-wider transition-all min-h-[44px]"
                   >
@@ -690,6 +758,43 @@ export const WorkoutManager: React.FC = () => {
              </div>
           )}
        </div>
+
+       {/* BARRA FIJA MÓVIL PARA REGRESAR DESDE CUALQUIER SUBPANTALLA SIN HACER SCROLL */}
+       {view !== 'list' && (
+         <div className="sticky top-[96px] lg:top-[64px] z-[300] mb-5 bg-[#0F0F11]/95 backdrop-blur-xl border border-white/15 rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2 shadow-xl">
+           <button
+             type="button"
+             onClick={() => { setIsViewOnly(false); setView('list'); void refreshData(); }}
+             className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white hover:text-black text-[10px] font-black uppercase tracking-wider text-white transition-all shrink-0"
+           >
+             ← Regresar a Rutinas
+           </button>
+           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+             {view === 'editor' && (
+               <button
+                 type="button"
+                 onClick={() => setIsViewOnly(v => !v)}
+                 className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border shrink-0 transition-all ${
+                   isViewOnly
+                     ? 'bg-cyan-500 text-black border-cyan-400'
+                     : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
+                 }`}
+               >
+                 {isViewOnly ? '✎ Editar' : '👁️ Ver'}
+               </button>
+             )}
+             {view === 'editor' && !isViewOnly && (
+               <button
+                 type="button"
+                 onClick={handleSaveTemplate}
+                 className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-wider shrink-0 transition-all"
+               >
+                 Guardar ✓
+               </button>
+             )}
+           </div>
+         </div>
+       )}
 
        {/* NOTIFICACIONES TOAST & ERROR */}
        {toastMsg && (
@@ -1620,7 +1725,7 @@ export const WorkoutManager: React.FC = () => {
 
        {view === 'library' && (
          <div className="space-y-6 animate-in fade-in duration-300">
-           <ExerciseLibrary isEmbedded={true} />
+           <ExerciseLibrary isEmbedded={true} onBack={() => { setView('list'); void refreshData(); }} />
          </div>
        )}
     </div>

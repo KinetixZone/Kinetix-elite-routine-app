@@ -12,6 +12,12 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { UnitConverterModal } from './components/ui/UnitConverterModal';
 import { calendarService } from './services/calendarService';
 import { storageService } from './services/storageService';
+import {
+  registerBackHandler,
+  triggerTopBackHandler,
+  hasActiveBackHandlers,
+  subscribeBackHandlers
+} from './lib/backInterceptor';
 
 const EMPTY_WORKOUT: Workout = {
   id: 'empty-state',
@@ -59,6 +65,8 @@ const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [showUnitConverter, setShowUnitConverter] = useState(false);
   const [crmBadgeCount, setCrmBadgeCount] = useState(0);
+  const [subHandlersActive, setSubHandlersActive] = useState(() => hasActiveBackHandlers());
+  const lastFocusSyncRef = React.useRef<number>(0);
 
   const CRM_LAST_SEEN_KEY = 'kinetix_crm_last_seen_at';
 
@@ -128,14 +136,19 @@ const App: React.FC = () => {
     });
   }, []);
 
+  const rootView: AppView = user?.role === 'client' ? 'athlete_home' : 'home';
+
   const goBack = useCallback(() => {
+    if (triggerTopBackHandler()) {
+      return;
+    }
     setNavHistory(h => {
       if (h.length === 0) {
         setView(curr => {
-          if (curr !== 'home') {
+          if (curr !== rootView) {
             setForwardHistory(f => [curr, ...f.slice(0, 14)]);
             window.scrollTo({ top: 0, behavior: 'smooth' });
-            return 'home';
+            return rootView;
           }
           return curr;
         });
@@ -149,7 +162,7 @@ const App: React.FC = () => {
       });
       return h.slice(0, -1);
     });
-  }, []);
+  }, [rootView]);
 
   const goForward = useCallback(() => {
     setForwardHistory(f => {
@@ -162,6 +175,50 @@ const App: React.FC = () => {
       });
       return f.slice(1);
     });
+  }, []);
+
+  useEffect(() => {
+    return subscribeBackHandlers(() => setSubHandlersActive(hasActiveBackHandlers()));
+  }, []);
+
+  useEffect(() => {
+    if (!showUnitConverter) return;
+    return registerBackHandler(() => {
+      setShowUnitConverter(false);
+      return true;
+    });
+  }, [showUnitConverter]);
+
+  const canStepBack = !!user && (subHandlersActive || navHistory.length > 0 || view !== rootView);
+  const canStepBackRef = React.useRef(canStepBack);
+  canStepBackRef.current = canStepBack;
+  const goBackRef = React.useRef(goBack);
+  goBackRef.current = goBack;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user) return;
+    if (canStepBack && !window.history.state?.kxGuard) {
+      window.history.pushState({ kxGuard: true }, '');
+    }
+  }, [canStepBack, user]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!window.history.state?.kxRoot && !window.history.state?.kxGuard) {
+      window.history.replaceState({ kxRoot: true }, '');
+    }
+    const handlePopState = () => {
+      if (canStepBackRef.current) {
+        goBackRef.current();
+        setTimeout(() => {
+          if (canStepBackRef.current && !window.history.state?.kxGuard) {
+            window.history.pushState({ kxGuard: true }, '');
+          }
+        }, 0);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   useEffect(() => {
@@ -210,14 +267,17 @@ const App: React.FC = () => {
     initApp();
   }, []);
 
-  const refreshWorkoutContext = useCallback(async () => {
+  const refreshWorkoutContext = useCallback(async (forceCloudSync = false) => {
     if (!user) return;
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
     const athleteScope = user.role === 'client' ? user.id : undefined;
+    const matchingIds = storageService.getMatchingUserIds(user);
+    const calScope = user.role === 'client' ? matchingIds : undefined;
     const serverTodayIso = await storageService.fetchServerTodayIso();
 
     const applyScheduledWorkout = async (sourceTemplates: Workout[]) => {
       const today = new Date(`${serverTodayIso}T12:00:00`);
-      const scheduledWorkoutId = calendarService.getScheduledSession(today, user.id);
+      const scheduledWorkoutId = calendarService.getScheduledSession(today, matchingIds);
       if (scheduledWorkoutId) {
         const scheduledWorkout =
           sourceTemplates.find(t => t.id === scheduledWorkoutId) ||
@@ -235,20 +295,25 @@ const App: React.FC = () => {
       setCurrentWorkout(EMPTY_WORKOUT);
     };
 
+    let cloudApplied = false;
     const [templates] = await Promise.all([
       storageService.getTemplates(athleteScope, {
+        forceCloud: forceCloudSync || isOnline,
         onRevalidate: (fresh) => {
+          cloudApplied = true;
           setAvailableTemplates(fresh);
           void applyScheduledWorkout(fresh);
         }
       }),
-      calendarService.syncCalendarFromCloud(athleteScope),
+      calendarService.syncCalendarFromCloud(calScope),
       storageService.syncLogsFromCloud(athleteScope),
       storageService.syncAthletesFromCloud(),
       user.role !== 'client' ? storageService.syncSecurityAuditsFromCloud() : Promise.resolve({})
     ]);
-    setAvailableTemplates(templates);
-    await applyScheduledWorkout(templates);
+    if (!cloudApplied) {
+      setAvailableTemplates(templates);
+      await applyScheduledWorkout(templates);
+    }
     computeCrmBadgeCount();
   }, [user, computeCrmBadgeCount]);
 
@@ -261,12 +326,29 @@ const App: React.FC = () => {
       setCrmBadgeCount(0);
       return;
     }
-    if (view === 'athlete_home' || view === 'home') {
-      void refreshWorkoutContext();
+    if (view === 'athlete_home' || view === 'home' || view === 'manager') {
+      void refreshWorkoutContext(true);
     } else if (user.role !== 'client') {
       computeCrmBadgeCount();
     }
   }, [user, view, refreshWorkoutContext, computeCrmBadgeCount]);
+
+  useEffect(() => {
+    if (!user) return;
+    const handleResumeSync = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusSyncRef.current < 4000) return;
+      lastFocusSyncRef.current = now;
+      void refreshWorkoutContext(true);
+    };
+    window.addEventListener('focus', handleResumeSync);
+    document.addEventListener('visibilitychange', handleResumeSync);
+    return () => {
+      window.removeEventListener('focus', handleResumeSync);
+      document.removeEventListener('visibilitychange', handleResumeSync);
+    };
+  }, [user, refreshWorkoutContext]);
 
   const handleLoginSuccess = (newUser: User) => {
       setUser(newUser);
@@ -359,6 +441,7 @@ const App: React.FC = () => {
                     onLogout={handleLogout}
                     onUserUpdate={setUser}
                     onBackToStaff={user.role !== 'client' ? () => navigateTo('home') : undefined}
+                    onRefreshCloud={() => refreshWorkoutContext(true)}
                 />
             )}
         </div>
@@ -409,7 +492,7 @@ const App: React.FC = () => {
                     <button
                         type="button"
                         onClick={goBack}
-                        disabled={navHistory.length === 0 && view === 'home'}
+                        disabled={!canStepBack}
                         className="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider text-white/90 hover:bg-white/15 disabled:opacity-25 transition-all"
                         title="Regresar a la vista anterior"
                     >

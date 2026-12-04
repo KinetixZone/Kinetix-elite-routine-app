@@ -5,6 +5,7 @@ import { calendarService } from '../../services/calendarService';
 import { aiService, COACH_QUICK_NOTES } from '../../services/aiService';
 import { ExerciseBlockEditor } from './ExerciseBlockEditor';
 import { exportAthletesToCSV, exportAthletesToXML, downloadAthletesTemplateCSV, parseAthletesFromFile, ParsedAthleteImport } from '../../lib/csvExport';
+import { registerBackHandler } from '../../lib/backInterceptor';
 
 // --- SUB-COMPONENT: ATHLETE FORM MODAL (ALTA/EDICIÓN) ---
 const AthleteFormModal: React.FC<{ 
@@ -599,8 +600,6 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
       const target = list.find(a => a.id === focusId);
       if (target) setSelectedAthlete(target);
       localStorage.removeItem('kinetix_focus_athlete_id');
-    } else if (list.length > 0 && !selectedAthlete) {
-      setSelectedAthlete(list[0]);
     }
     loadTemplates();
     Promise.all([
@@ -615,7 +614,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
           ? storageService.ensureOwnerProfilesLocal()
           : cloudAthletes.filter(a => a.role !== 'owner');
         setAthletes(scoped);
-        setSelectedAthlete(prev => prev ? (scoped.find(a => a.id === prev.id) || scoped[0]) : scoped[0]);
+        setSelectedAthlete(prev => prev ? (scoped.find(a => a.id === prev.id) || null) : null);
         setCalendarTrigger(t => t + 1);
       }
     });
@@ -625,11 +624,83 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
     setCoachNoteDraft(selectedAthlete?.coachNote || '');
   }, [selectedAthlete?.id, selectedAthlete?.coachNote]);
 
-  const loadTemplates = async () => {
-    const all = await storageService.getTemplates(undefined, {
-      onRevalidate: (fresh) => setTemplates(fresh.filter(t => t.isTemplate !== false))
+  useEffect(() => {
+    const hasLayer =
+      !!showMasterChoiceModal ||
+      !!showPropagateModal ||
+      !!editingInstance ||
+      !!assigningDate ||
+      !!showFormModal ||
+      !!showScheduler ||
+      !!showCustomModal ||
+      !!showImportModal ||
+      !!selectedAthlete;
+    if (!hasLayer) return;
+    return registerBackHandler(() => {
+      if (showMasterChoiceModal) {
+        setShowMasterChoiceModal(false);
+        return true;
+      }
+      if (showPropagateModal) {
+        setShowPropagateModal(false);
+        return true;
+      }
+      if (editingInstance) {
+        setEditingInstance(null);
+        setClickedEvent(null);
+        return true;
+      }
+      if (assigningDate) {
+        setAssigningDate(null);
+        return true;
+      }
+      if (showFormModal) {
+        setShowFormModal(false);
+        return true;
+      }
+      if (showScheduler) {
+        setShowScheduler(false);
+        return true;
+      }
+      if (showCustomModal) {
+        setShowCustomModal(false);
+        return true;
+      }
+      if (showImportModal) {
+        setShowImportModal(false);
+        return true;
+      }
+      if (selectedAthlete) {
+        setSelectedAthlete(null);
+        return true;
+      }
+      return false;
     });
-    setTemplates(all.filter(t => t.isTemplate !== false));
+  }, [
+    showMasterChoiceModal,
+    showPropagateModal,
+    editingInstance,
+    assigningDate,
+    showFormModal,
+    showScheduler,
+    showCustomModal,
+    showImportModal,
+    selectedAthlete
+  ]);
+
+  const loadTemplates = async () => {
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    let cloudApplied = false;
+    const all = await storageService.getTemplates(undefined, {
+      forceCloud: isOnline,
+      onRevalidate: (fresh) => {
+        cloudApplied = true;
+        setTemplates(fresh.filter(t => t.isTemplate !== false));
+      }
+    });
+    if (!cloudApplied) {
+      setTemplates(all.filter(t => t.isTemplate !== false));
+    }
   };
 
   const completedSessions = useMemo(() => {
@@ -1132,11 +1203,24 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
         )}
       </div>
 
+      {/* PLACEHOLDER ESCRITORIO CUANDO AÚN NO SE SELECCIONA UN ATLETA (En móvil se muestra directo la lista) */}
+      {!selectedAthlete && (
+        <div className="hidden lg:flex flex-1 min-h-[440px] bg-[#0F0F11] border border-dashed border-white/10 rounded-[36px] p-10 flex-col items-center justify-center text-center space-y-3">
+          <div className="w-16 h-16 rounded-3xl bg-white/5 border border-white/10 flex items-center justify-center text-3xl">
+            👥
+          </div>
+          <h2 className="text-2xl font-black uppercase italic text-white">Selecciona un Atleta o Coach</h2>
+          <p className="text-xs text-white/50 max-w-md leading-relaxed">
+            Elige a cualquier persona de la lista izquierda para revisar su ficha, calendario de rutinas, historial de cargas y seguridad.
+          </p>
+        </div>
+      )}
+
       {/* COCKPIT DEL ATLETA (Sin altura rígida cortada; scroll fluido en PC y móvil) */}
       {selectedAthlete && (
         <div className="flex-1 w-full min-w-0 bg-[#0F0F11] border border-white/10 rounded-[28px] md:rounded-[36px] p-4 sm:p-6 md:p-8 flex flex-col shadow-2xl relative animate-in fade-in">
-           {/* BARRA DE NAVEGACIÓN DE ATLETAS: REGRESAR / ANTERIOR / SIGUIENTE */}
-           <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-white/5">
+           {/* BARRA FIJA MÓVIL DE NAVEGACIÓN DE ATLETAS: REGRESAR / ANTERIOR / SIGUIENTE */}
+           <div className="sticky top-[96px] lg:top-[64px] z-[250] bg-[#0F0F11]/95 backdrop-blur-xl -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8 py-3 mb-4 border-b border-white/10 rounded-t-[28px] flex flex-wrap items-center justify-between gap-2 shadow-md">
               <button
                 type="button"
                 onClick={() => setSelectedAthlete(null)}
@@ -2032,7 +2116,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                             assignedTo: selectedAthlete!.id
                           };
                           await storageService.saveUserSpecificWorkout(isolatedToSave);
-                          calendarService.saveEvent({ 
+                          await calendarService.saveEventAsync({ 
                               id: clickedEvent ? clickedEvent.id : `evt-${isolatedToSave.id}`, 
                               type: 'workout', 
                               title: isolatedToSave.name, 
@@ -2319,7 +2403,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                       };
 
                                       await storageService.saveUserSpecificWorkout(instance);
-                                      calendarService.saveEvent(calEvt);
+                                      await calendarService.saveEventAsync(calEvt);
 
                                       if (w === 0) {
                                         firstInstance = instance;

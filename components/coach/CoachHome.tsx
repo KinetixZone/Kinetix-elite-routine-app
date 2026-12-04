@@ -7,6 +7,8 @@ import { User, Workout } from '../../types/kinetix';
 export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUser?: User }> = ({ onViewChange, currentUser }) => {
   const [refreshTick, setRefreshTick] = useState(0);
   const [templates, setTemplates] = useState<Workout[]>([]);
+  const [allWorkouts, setAllWorkouts] = useState<Workout[]>([]);
+  const [fetchedPersonalWorkout, setFetchedPersonalWorkout] = useState<Workout | null>(null);
   const [sitrepSearch, setSitrepSearch] = useState('');
   const [sitrepFilter, setSitrepFilter] = useState<'all' | 'critical' | 'warning' | 'normal'>('all');
   const exercises = useMemo(() => storageService.getExercises(), [refreshTick]);
@@ -17,10 +19,17 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
   useEffect(() => {
     let active = true;
     const syncLive = async () => {
+      let cloudArrived = false;
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
       const [tpls] = await Promise.all([
         storageService.getTemplates(undefined, {
+          forceCloud: isOnline,
           onRevalidate: (fresh) => {
-            if (active) setTemplates(fresh.filter(t => t.isTemplate !== false));
+            if (!active) return;
+            cloudArrived = true;
+            setAllWorkouts(fresh);
+            setTemplates(fresh.filter(t => t.isTemplate !== false));
+            setRefreshTick(t => t + 1);
           }
         }),
         storageService.fetchServerTodayIso(),
@@ -30,11 +39,14 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
         calendarService.syncCalendarFromCloud()
       ]);
       if (active) {
-        setTemplates(tpls.filter(t => t.isTemplate !== false));
+        if (!cloudArrived) {
+          setAllWorkouts(tpls);
+          setTemplates(tpls.filter(t => t.isTemplate !== false));
+        }
         setRefreshTick(t => t + 1);
       }
     };
-    syncLive();
+    void syncLive();
     return () => { active = false; };
   }, []);
 
@@ -159,22 +171,38 @@ export const CoachHome: React.FC<{ onViewChange: (view: any) => void; currentUse
   }, [refreshTick]);
 
   const myPersonalRoutine = useMemo(() => {
-    if (!currentUser?.id) return { todayWorkout: null as Workout | null, upcomingCount: 0, nextDate: '' };
+    if (!currentUser?.id) return { todayWorkout: null as Workout | null, todayEvtId: '' as string, upcomingCount: 0, nextDate: '', nextTitle: '' };
     const todayIso = storageService.getServerTodayIsoSync();
+    const matchingIds = new Set(storageService.getMatchingUserIds(currentUser));
     const events = calendarService.getEvents()
-      .filter(e => e.type === 'workout' && e.athleteIds.includes(currentUser.id))
+      .filter(e => e.type === 'workout' && e.athleteIds.some(aid => matchingIds.has(aid)))
       .sort((a, b) => a.start.localeCompare(b.start));
     const todayEvt = events.find(e => e.start.startsWith(todayIso));
-    const todayWorkout = todayEvt?.workoutTemplateId
-      ? storageService.getWorkoutById(todayEvt.workoutTemplateId) || null
+    const todayTplId = todayEvt?.workoutTemplateId || '';
+    const todayWorkout = todayTplId
+      ? allWorkouts.find(w => w.id === todayTplId) ||
+        storageService.getWorkoutById(todayTplId) ||
+        (fetchedPersonalWorkout?.id === todayTplId ? fetchedPersonalWorkout : null)
       : null;
     const futureEvts = events.filter(e => e.start.slice(0, 10) > todayIso);
     return {
       todayWorkout,
+      todayEvtId: todayTplId,
       upcomingCount: futureEvts.length,
-      nextDate: futureEvts[0]?.start.slice(0, 10) || ''
+      nextDate: futureEvts[0]?.start.slice(0, 10) || '',
+      nextTitle: futureEvts[0]?.title || ''
     };
-  }, [currentUser?.id, refreshTick, templates]);
+  }, [currentUser, refreshTick, allWorkouts, fetchedPersonalWorkout]);
+
+  useEffect(() => {
+    const id = myPersonalRoutine.todayEvtId;
+    if (!id || myPersonalRoutine.todayWorkout) return;
+    let active = true;
+    void storageService.getTemplateByIdCloud(id).then(found => {
+      if (active && found) setFetchedPersonalWorkout(found);
+    });
+    return () => { active = false; };
+  }, [myPersonalRoutine.todayEvtId, myPersonalRoutine.todayWorkout]);
 
   return (
     <div className="pt-6 md:pt-8 pb-28 px-4 md:px-6 max-w-7xl mx-auto min-h-screen animate-in fade-in duration-700">

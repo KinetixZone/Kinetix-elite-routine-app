@@ -5,6 +5,7 @@ import { calendarService } from '../../services/calendarService';
 import { storageService } from '../../services/storageService';
 import { EXERCISES_DB } from '../../constants/exercises';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
+import { registerBackHandler } from '../../lib/backInterceptor';
 
 interface Props {
   user: User;
@@ -14,6 +15,7 @@ interface Props {
   onLogout: () => void;
   onUserUpdate?: (u: User) => void;
   onBackToStaff?: () => void;
+  onRefreshCloud?: () => Promise<void> | void;
 }
 
 const getWorkoutMuscleFocus = (workout?: Workout, loggedExerciseIds?: string[]): string => {
@@ -67,7 +69,7 @@ const METHOD_LABEL: Record<string, string> = {
   superset: 'Superserie'
 };
 
-export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSession, onLogout, onUserUpdate, onBackToStaff }) => {
+export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWorkouts, onStartSession, onLogout, onUserUpdate, onBackToStaff, onRefreshCloud }) => {
   const [activeTab, setActiveTab] = useState<'train' | 'progress' | 'profile'>('train');
   const [tabHistory, setTabHistory] = useState<Array<'train' | 'progress' | 'profile'>>([]);
   const [tabForward, setTabForward] = useState<Array<'train' | 'progress' | 'profile'>>([]);
@@ -88,6 +90,17 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
   const [branding, setBranding] = useState(() => storageService.getBranding());
   const [remoteLockDevice, setRemoteLockDevice] = useState<string | null>(null);
   const [isTransferringDevice, setIsTransferringDevice] = useState(false);
+  const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
+
+  const handleManualRefresh = async () => {
+    if (!onRefreshCloud || isRefreshingCloud) return;
+    setIsRefreshingCloud(true);
+    try {
+      await onRefreshCloud();
+    } finally {
+      setTimeout(() => setIsRefreshingCloud(false), 350);
+    }
+  };
 
   const checkRemoteSessionLock = async () => {
     if (user.role !== 'client') return;
@@ -174,6 +187,25 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
       return f.slice(1);
     });
   };
+
+  useEffect(() => {
+    if (selectedDayIdx === null && activeTab === 'train' && !onBackToStaff) return;
+    return registerBackHandler(() => {
+      if (selectedDayIdx !== null) {
+        setSelectedDayIdx(null);
+        return true;
+      }
+      if (activeTab !== 'train') {
+        goTabBack();
+        return true;
+      }
+      if (onBackToStaff) {
+        onBackToStaff();
+        return true;
+      }
+      return false;
+    });
+  }, [selectedDayIdx, activeTab, onBackToStaff]);
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,6 +295,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
     const diffToMon = today.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1) + safeOffset * 7;
     const monday = new Date(today.getFullYear(), today.getMonth(), diffToMon);
     const allLogs = storageService.getAllLogs();
+    const matchingIds = storageService.getMatchingUserIds(user);
+    const matchingSet = new Set(matchingIds);
     const week = [];
     for (let i = 0; i < 7; i++) {
         const d = new Date(monday);
@@ -272,12 +306,14 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
         const isFuture = dateStr > todayIso;
         const isPast = dateStr < todayIso;
         // Seguridad estricta: días futuros jamás consultan ni revelan rutinas a clientes
-        const tplId = (isToday || isPast || isStaff) ? calendarService.getScheduledSession(d, user.id) : null;
-        const tpl = tplId ? storageService.getWorkoutById(tplId) : undefined;
+        const tplId = (isToday || isPast || isStaff) ? calendarService.getScheduledSession(d, matchingIds) : null;
+        const tpl = tplId
+          ? (availableWorkouts.find(w => w.id === tplId) || storageService.getWorkoutById(tplId))
+          : undefined;
         const dayLogs = !isFuture
           ? allLogs.filter(l =>
               storageService.getLogServerDateIso(l.timestamp) === dateStr &&
-              (!l.athleteId || l.athleteId === user.id) &&
+              (!l.athleteId || matchingSet.has(l.athleteId)) &&
               (Number(l.weight) > 0 || Number(l.reps) > 0 || l.exerciseId === 'kinetix-class-log' || l.exerciseId === 'kinetix-session-done')
             )
           : [];
@@ -301,7 +337,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
         });
     }
     return week;
-  }, [user.id, isStaff, completionStatus.isDone, weekOffset]);
+  }, [user, isStaff, completionStatus.isDone, weekOffset, availableWorkouts]);
 
   const togglePreferredUnit = (u: 'kg' | 'lbs') => {
     setUnitPref(u);
@@ -356,30 +392,22 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs font-bold">
-            {onBackToStaff && (
+          <div className="flex items-center gap-1.5 shrink-0 text-xs font-bold">
+            {onRefreshCloud && (
               <button
                 type="button"
-                onClick={onBackToStaff}
-                className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/40 text-xs font-black transition-colors whitespace-nowrap"
+                onClick={handleManualRefresh}
+                className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/35 text-[11px] font-black transition-colors whitespace-nowrap"
+                title="Actualizar rutina desde la nube"
               >
-                ← Panel Coach
-              </button>
-            )}
-            {activeTab !== 'train' && (
-              <button
-                type="button"
-                onClick={goTabBack}
-                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-black transition-colors"
-              >
-                ← Regresar
+                {isRefreshingCloud ? '↻ ...' : '↻ Sync'}
               </button>
             )}
             <PWAInstallButton compact />
             <span className="text-cyan-400 tabular-nums hidden sm:inline">🔥 {user.streak || 0}</span>
             <button 
               onClick={() => switchTab('profile')}
-              className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/80 text-xs font-bold transition-colors whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/80 text-xs font-bold transition-colors whitespace-nowrap hidden sm:inline-flex"
             >
               Cuenta
             </button>
@@ -393,29 +421,46 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, onStartSess
             </button>
           </div>
         </div>
+
+        {/* BARRA STICKY DE NAVEGACIÓN MÓVIL PARA REGRESAR / AVANZAR */}
+        {(onBackToStaff || activeTab !== 'train' || tabForward.length > 0) && (
+          <div className="border-t border-white/10 bg-[#08080B]/95">
+            <div className="max-w-5xl mx-auto px-4 md:px-8 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-2">
+                {onBackToStaff && (
+                  <button
+                    type="button"
+                    onClick={onBackToStaff}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-black border border-cyan-500/40 text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap"
+                  >
+                    ← Panel Coach
+                  </button>
+                )}
+                {activeTab !== 'train' && (
+                  <button
+                    type="button"
+                    onClick={goTabBack}
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-wider text-white transition-all whitespace-nowrap"
+                  >
+                    ← Regresar
+                  </button>
+                )}
+              </div>
+              {tabForward.length > 0 && (
+                <button
+                  type="button"
+                  onClick={goTabForward}
+                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-wider text-white transition-all whitespace-nowrap"
+                >
+                  Siguiente →
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       <main className="relative z-20 max-w-5xl mx-auto pt-6 px-4 md:px-8 pb-28">
-         {activeTab !== 'train' && (
-           <div className="mb-4 flex items-center justify-between gap-2">
-             <button
-               type="button"
-               onClick={goTabBack}
-               className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black uppercase tracking-wider text-white transition-all"
-             >
-               ← Anterior / Regresar
-             </button>
-             {tabForward.length > 0 && (
-               <button
-                 type="button"
-                 onClick={goTabForward}
-                 className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black uppercase tracking-wider text-white transition-all"
-               >
-                 Siguiente →
-               </button>
-             )}
-           </div>
-         )}
          
          {activeTab === 'train' && (
              <div className="space-y-6 animate-in fade-in">

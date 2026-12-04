@@ -7,6 +7,7 @@ import { getYoutubeEmbedUrl } from '../../lib/youtube';
 import { UnitConverterModal } from '../ui/UnitConverterModal';
 import { getWeightEquivalenceHint, WeightUnit } from '../../lib/units';
 import { QuickNotes } from './QuickNotes';
+import { registerBackHandler } from '../../lib/backInterceptor';
 
 interface Props {
   workout: Workout;
@@ -253,6 +254,34 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [isClaimingLock, setIsClaimingLock] = useState(false);
   const sessionTokenRef = useRef<string>('');
   const [exerciseNotes, setExerciseNotes] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (touchLock) return true;
+      if (showConverter) {
+        setShowConverter(false);
+        return true;
+      }
+      if (showFeedback) {
+        setShowFeedback(false);
+        return true;
+      }
+      if (confirmExit) {
+        setConfirmExit(false);
+        return true;
+      }
+      if (onExit) {
+        if (progress.workoutLogs.length > 0) {
+          setConfirmExit(true);
+        } else {
+          if (user?.id) void storageService.releaseSessionLock(user.id, sessionTokenRef.current);
+          onExit();
+        }
+        return true;
+      }
+      return false;
+    });
+  }, [touchLock, showConverter, showFeedback, confirmExit, onExit, progress.workoutLogs.length, user?.id]);
 
   useEffect(() => {
     try {
