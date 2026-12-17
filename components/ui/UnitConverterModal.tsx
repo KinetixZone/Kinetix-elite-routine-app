@@ -60,10 +60,11 @@ export const UnitConverterModal: React.FC<Props> = ({ isOpen, onClose, initialVa
           </label>
           <div className="flex items-center justify-center gap-2">
             <input 
-              type="number" 
+              type="text" 
+              inputMode="decimal"
+              placeholder="0"
               value={val} 
-              onChange={e => setVal(e.target.value)}
-              step="0.5"
+              onChange={e => setVal(e.target.value.replace(/^0+(?=\d)/, ''))}
               className="w-32 bg-transparent text-4xl font-black italic text-center text-white outline-none border-b-2 border-cyan-400 focus:border-red-500 transition-colors" 
               autoFocus
             />

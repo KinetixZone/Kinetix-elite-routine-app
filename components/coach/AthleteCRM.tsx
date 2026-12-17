@@ -263,7 +263,7 @@ const AthleteFormModal: React.FC<{
                             </div>
                             <div className="space-y-2">
                                 <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">Peso (KG)</label>
-                                <input type="number" className="w-full bg-black border border-white/10 rounded-xl p-3 text-white font-bold" value={formData.weight || ''} onChange={e => setFormData({...formData, weight: parseInt(e.target.value) || 0})} placeholder="KG" />
+                                <input type="number" inputMode="decimal" step="0.5" className="w-full bg-black border border-white/10 rounded-xl p-3 text-white font-bold" value={formData.weight || ''} onChange={e => setFormData({...formData, weight: parseFloat(e.target.value.replace(/^0+(?=\d)/, '')) || 0})} placeholder="KG" />
                             </div>
                         </div>
                     </div>
@@ -459,6 +459,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
   const [showPropagateModal, setShowPropagateModal] = useState(false);
   const [propagateWeeks, setPropagateWeeks] = useState(4);
   const [propagateWeightInc, setPropagateWeightInc] = useState(2.5);
+  const [propagateWeightIncDraft, setPropagateWeightIncDraft] = useState('2.5');
   const [showMasterChoiceModal, setShowMasterChoiceModal] = useState(false);
   const [masterKeepZeroWeights, setMasterKeepZeroWeights] = useState(true);
 
@@ -2528,12 +2529,16 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
               <div className="space-y-1.5">
                 <label className="text-[9px] font-black uppercase text-white/30 tracking-widest block">Sobrecarga Progresiva por Semana (KG)</label>
                 <input 
-                  type="number" 
-                  step="0.5"
-                  className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs font-bold text-yellow-400"
-                  value={propagateWeightInc}
-                  onChange={e => setPropagateWeightInc(parseFloat(e.target.value) || 0)}
-                  placeholder="ej: 2.5"
+                  type="text"
+                  inputMode="decimal"
+                  className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs font-bold text-yellow-400 placeholder:text-yellow-400/25"
+                  value={propagateWeightIncDraft}
+                  onChange={e => {
+                    const cleaned = e.target.value.replace(/^0+(?=\d)/, '');
+                    setPropagateWeightIncDraft(cleaned);
+                    setPropagateWeightInc(parseFloat(cleaned) || 0);
+                  }}
+                  placeholder="0"
                 />
               </div>
             </div>

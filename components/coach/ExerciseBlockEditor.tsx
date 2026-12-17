@@ -13,6 +13,17 @@ interface Props {
 export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, availableExercises }) => {
   const [showVideoModal, setShowVideoModal] = useState<string | null>(null);
   const [showSciConfig, setShowSciConfig] = useState(false);
+  const [numDrafts, setNumDrafts] = useState<Record<string, string>>({});
+  const cleanLeadingZeros = (v: string) => v.replace(/^0+(?=\d)/, '');
+  const getMatrixCell = (rawStr: string | undefined, idx: number, fallback: string, hideZero = false): string => {
+    const parts = rawStr !== undefined ? rawStr.split(',') : [];
+    if (idx < parts.length) {
+      const cell = parts[idx].trim();
+      if (hideZero && cell === '0') return '';
+      return cell;
+    }
+    return hideZero && fallback === '0' ? '' : fallback;
+  };
   const allExercises = useMemo(
     () => (availableExercises && availableExercises.length > 0 ? availableExercises : storageService.getExercises()),
     [availableExercises, exercise.exerciseId, exercise.pair?.exerciseId]
@@ -82,12 +93,13 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
   };
 
   const updateMatrixValue = (field: 'targetLoad' | 'targetReps' | 'targetRir', setIdx: number, val: string, isPair = false) => {
+    const cleaned = field === 'targetLoad' ? cleanLeadingZeros(val) : val;
     const currentStr = (isPair ? exercise.pair?.[field as 'targetLoad' | 'targetReps'] : exercise[field]) || '';
-    const parts = currentStr.split(',').map(s => s.trim());
+    const parts = currentStr ? currentStr.split(',').map(s => s.trim()) : [];
     const targetLen = exercise.targetSets || 1;
-    const defaultFallback = field === 'targetLoad' ? '0' : field === 'targetRir' ? '2' : '10';
-    while (parts.length < targetLen) parts.push(parts[parts.length - 1] || defaultFallback);
-    parts[setIdx] = val;
+    const defaultFallback = field === 'targetLoad' ? '' : field === 'targetRir' ? '2' : '10';
+    while (parts.length < targetLen) parts.push(parts[parts.length - 1] ?? defaultFallback);
+    parts[setIdx] = cleaned;
     const finalStr = parts.join(', ');
 
     if (isPair && exercise.pair) handleUpdate({ pair: { ...exercise.pair, [field]: finalStr } });
@@ -95,26 +107,28 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
   };
 
   const updateChainValue = (chainIdx: number, field: 'targetLoad' | 'targetReps', setIdx: number, val: string) => {
+    const cleaned = field === 'targetLoad' ? cleanLeadingZeros(val) : val;
     const chain = [...(exercise.supersetChain || [])];
     if (!chain[chainIdx]) return;
     const currentStr = chain[chainIdx][field] || '';
-    const parts = currentStr.split(',').map(s => s.trim());
+    const parts = currentStr ? currentStr.split(',').map(s => s.trim()) : [];
     const targetLen = exercise.targetSets || 1;
-    const defaultFallback = field === 'targetLoad' ? '0' : '10';
-    while (parts.length < targetLen) parts.push(parts[parts.length - 1] || defaultFallback);
-    parts[setIdx] = val;
+    const defaultFallback = field === 'targetLoad' ? '' : '10';
+    while (parts.length < targetLen) parts.push(parts[parts.length - 1] ?? defaultFallback);
+    parts[setIdx] = cleaned;
     chain[chainIdx] = { ...chain[chainIdx], [field]: parts.join(', ') };
     handleUpdate({ supersetChain: chain });
   };
 
   const updateDropMatrix = (dropIdx: number, field: 'weight' | 'reps', setIdx: number, val: string) => {
     if (!exercise.dropsetConfig) return;
+    const cleaned = field === 'weight' ? cleanLeadingZeros(val) : val;
     const newDrops = [...exercise.dropsetConfig.drops];
     const currentStr = newDrops[dropIdx][field] || '';
-    const parts = currentStr.split(',').map(s => s.trim());
+    const parts = currentStr ? currentStr.split(',').map(s => s.trim()) : [];
     const targetLen = exercise.targetSets || 1;
-    while (parts.length < targetLen) parts.push(parts[parts.length - 1] || (field === 'weight' ? '0' : '10'));
-    parts[setIdx] = val;
+    while (parts.length < targetLen) parts.push(parts[parts.length - 1] ?? (field === 'weight' ? '' : '10'));
+    parts[setIdx] = cleaned;
     newDrops[dropIdx] = { ...newDrops[dropIdx], [field]: parts.join(', ') };
     handleUpdate({ dropsetConfig: { ...exercise.dropsetConfig, drops: newDrops } });
   };
@@ -391,14 +405,41 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                     <span className="text-[9px] font-black text-white/40 uppercase">Sets:</span>
                     <div className="flex items-center gap-3">
                         <button type="button" onClick={() => handleUpdate({ targetSets: Math.max(1, (exercise.targetSets || 1) - 1) })} className="text-white/40 hover:text-white font-black text-lg">-</button>
-                        <input type="number" className="bg-transparent text-white font-black w-8 outline-none text-center text-lg" value={exercise.targetSets || 1} onChange={e => handleUpdate({ targetSets: parseInt(e.target.value) || 1 })} />
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          className="bg-transparent text-white font-black w-8 outline-none text-center text-lg"
+                          value={numDrafts.sets !== undefined ? numDrafts.sets : String(exercise.targetSets || 1)}
+                          onChange={e => {
+                            const cleaned = cleanLeadingZeros(e.target.value);
+                            setNumDrafts(d => ({ ...d, sets: cleaned }));
+                            const parsed = parseInt(cleaned, 10);
+                            if (!isNaN(parsed) && parsed >= 1) handleUpdate({ targetSets: parsed });
+                          }}
+                          onBlur={() => setNumDrafts(d => { const n = { ...d }; delete n.sets; return n; })}
+                        />
                         <button type="button" onClick={() => handleUpdate({ targetSets: (exercise.targetSets || 1) + 1 })} className="text-white/40 hover:text-white font-black text-lg">+</button>
                     </div>
                 </div>
                 <div className="bg-black/60 px-4 py-3 rounded-2xl border border-white/10 flex items-center gap-3">
                     <span className="text-[9px] font-black text-white/40 uppercase tracking-widest">Rest:</span>
                     <div className="flex items-center gap-1">
-                      <input type="number" className="bg-transparent text-red-500 font-black w-12 outline-none text-center text-lg" value={exercise.targetRest ?? 90} onChange={e => handleUpdate({ targetRest: parseInt(e.target.value) || 0 })} />
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        placeholder="90"
+                        className="bg-transparent text-red-500 font-black w-12 outline-none text-center text-lg placeholder:text-red-500/30"
+                        value={numDrafts.rest !== undefined ? numDrafts.rest : String(exercise.targetRest ?? 90)}
+                        onChange={e => {
+                          const cleaned = cleanLeadingZeros(e.target.value);
+                          setNumDrafts(d => ({ ...d, rest: cleaned }));
+                          const parsed = parseInt(cleaned, 10);
+                          if (!isNaN(parsed) && parsed >= 0) handleUpdate({ targetRest: parsed });
+                        }}
+                        onBlur={() => setNumDrafts(d => { const n = { ...d }; delete n.rest; return n; })}
+                      />
                       <span className="text-[8px] font-black text-white/30">SEG</span>
                     </div>
                 </div>
@@ -610,16 +651,16 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                                 return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                             })()}
                                         </div>
-                                        <input type="text" className="w-20 bg-transparent text-right text-lg font-black text-yellow-500 outline-none" value={(exercise.targetLoad || '').split(',')[i]?.trim() || '0'} onChange={e => updateMatrixValue('targetLoad', i, e.target.value)} />
+                                        <input type="text" inputMode="decimal" placeholder="0" className="w-20 bg-transparent text-right text-lg font-black text-yellow-500 placeholder:text-yellow-500/25 outline-none" value={getMatrixCell(exercise.targetLoad, i, '', true)} onChange={e => updateMatrixValue('targetLoad', i, e.target.value)} />
                                     </div>
                                     <div className="flex items-center justify-between border-t border-white/5 pt-2">
                                         <span className="text-[7px] font-black text-white/20 uppercase">A-REPS</span>
-                                        <input type="text" className="w-16 bg-transparent text-right text-xs font-black text-white outline-none" value={(exercise.targetReps || '').split(',')[i]?.trim() || '10'} onChange={e => updateMatrixValue('targetReps', i, e.target.value)} />
+                                        <input type="text" inputMode="numeric" placeholder="10" className="w-16 bg-transparent text-right text-xs font-black text-white placeholder:text-white/25 outline-none" value={getMatrixCell(exercise.targetReps, i, '10')} onChange={e => updateMatrixValue('targetReps', i, e.target.value)} />
                                     </div>
                                     {exercise.targetRir !== undefined && (
                                       <div className="flex items-center justify-between border-t border-white/5 pt-2">
                                           <span className="text-[7px] font-black text-cyan-400/60 uppercase">RIR</span>
-                                          <input type="text" className="w-12 bg-transparent text-right text-xs font-black text-cyan-400 outline-none" value={(exercise.targetRir || '').split(',')[i]?.trim() || '2'} onChange={e => updateMatrixValue('targetRir', i, e.target.value)} placeholder="2" />
+                                          <input type="text" inputMode="numeric" placeholder="2" className="w-12 bg-transparent text-right text-xs font-black text-cyan-400 placeholder:text-cyan-400/25 outline-none" value={getMatrixCell(exercise.targetRir, i, '2')} onChange={e => updateMatrixValue('targetRir', i, e.target.value)} />
                                       </div>
                                     )}
                                 </div>
@@ -636,11 +677,11 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                                     return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                                 })()}
                                             </div>
-                                            <input type="text" className="w-20 bg-transparent text-right text-lg font-black text-blue-400 outline-none" value={(exercise.pair.targetLoad || '').split(',')[i]?.trim() || '0'} onChange={e => updateMatrixValue('targetLoad', i, e.target.value, true)} />
+                                            <input type="text" inputMode="decimal" placeholder="0" className="w-20 bg-transparent text-right text-lg font-black text-blue-400 placeholder:text-blue-400/25 outline-none" value={getMatrixCell(exercise.pair.targetLoad, i, '', true)} onChange={e => updateMatrixValue('targetLoad', i, e.target.value, true)} />
                                         </div>
                                         <div className="flex items-center justify-between border-t border-white/5 pt-2">
                                             <span className="text-[7px] font-black text-white/20 uppercase">B-REPS</span>
-                                            <input type="text" className="w-12 bg-transparent text-right text-xs font-black text-white outline-none" value={(exercise.pair.targetReps || '').split(',')[i]?.trim() || '10'} onChange={e => updateMatrixValue('targetReps', i, e.target.value, true)} />
+                                            <input type="text" inputMode="numeric" placeholder="10" className="w-12 bg-transparent text-right text-xs font-black text-white placeholder:text-white/25 outline-none" value={getMatrixCell(exercise.pair.targetReps, i, '10')} onChange={e => updateMatrixValue('targetReps', i, e.target.value, true)} />
                                         </div>
                                     </div>
                                 )}
@@ -661,11 +702,11 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                                         return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                                     })()}
                                                 </div>
-                                                <input type="text" className={`w-20 bg-transparent text-right text-lg font-black ${textClass} outline-none`} value={(sub.targetLoad || '').split(',')[i]?.trim() || '0'} onChange={e => updateChainValue(sIdx, 'targetLoad', i, e.target.value)} />
+                                                <input type="text" inputMode="decimal" placeholder="0" className={`w-20 bg-transparent text-right text-lg font-black ${textClass} placeholder:opacity-25 outline-none`} value={getMatrixCell(sub.targetLoad, i, '', true)} onChange={e => updateChainValue(sIdx, 'targetLoad', i, e.target.value)} />
                                             </div>
                                             <div className="flex items-center justify-between border-t border-white/5 pt-2">
                                                 <span className="text-[7px] font-black text-white/20 uppercase">{letter}-REPS</span>
-                                                <input type="text" className="w-12 bg-transparent text-right text-xs font-black text-white outline-none" value={(sub.targetReps || '').split(',')[i]?.trim() || '10'} onChange={e => updateChainValue(sIdx, 'targetReps', i, e.target.value)} />
+                                                <input type="text" inputMode="numeric" placeholder="10" className="w-12 bg-transparent text-right text-xs font-black text-white placeholder:text-white/25 outline-none" value={getMatrixCell(sub.targetReps, i, '10')} onChange={e => updateChainValue(sIdx, 'targetReps', i, e.target.value)} />
                                             </div>
                                         </div>
                                     );
@@ -688,11 +729,11 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                         </button>
                                         <div className="flex items-center justify-between">
                                             <span className="text-[7px] font-black text-purple-400 uppercase">DROP {dIdx+1}</span>
-                                            <input type="text" className="w-20 bg-transparent text-right text-lg font-black text-purple-300 outline-none" value={(drop.weight || '').split(',')[i]?.trim() || '0'} onChange={e => updateDropMatrix(dIdx, 'weight', i, e.target.value)} />
+                                            <input type="text" inputMode="decimal" placeholder="0" className="w-20 bg-transparent text-right text-lg font-black text-purple-300 placeholder:text-purple-300/25 outline-none" value={getMatrixCell(drop.weight, i, '', true)} onChange={e => updateDropMatrix(dIdx, 'weight', i, e.target.value)} />
                                         </div>
                                         <div className="flex items-center justify-between border-t border-white/5 pt-2">
                                             <span className="text-[7px] font-black text-white/10 uppercase">REPS</span>
-                                            <input type="text" className="w-12 bg-transparent text-right text-xs font-black text-white/50 outline-none" value={(drop.reps || '').split(',')[i]?.trim() || '10'} onChange={e => updateDropMatrix(dIdx, 'reps', i, e.target.value)} />
+                                            <input type="text" inputMode="numeric" placeholder="10" className="w-12 bg-transparent text-right text-xs font-black text-white/50 placeholder:text-white/20 outline-none" value={getMatrixCell(drop.reps, i, '10')} onChange={e => updateDropMatrix(dIdx, 'reps', i, e.target.value)} />
                                         </div>
                                     </div>
                                 ))}
@@ -716,11 +757,23 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                     <div className="flex flex-wrap items-center gap-8">
                         <div>
                             <label className="text-[10px] font-black text-white/30 uppercase block mb-4 tracking-[0.4em]">{exercise.method === 'emom' ? 'Minutos Totales' : 'Rondas Totales'}</label>
-                            <input type="number" className="bg-transparent text-7xl font-black text-white outline-none w-32 italic" value={exercise.method === 'emom' ? (exercise.emomConfig?.durationMin || 1) : (exercise.tabataConfig?.rounds || 1)} onChange={e => {
-                                const val = parseInt(e.target.value) || 1;
-                                if(exercise.method === 'emom') handleUpdate({ targetSets: val, emomConfig: { ...(exercise.emomConfig || { sequence: [] }), durationMin: val } });
-                                else handleUpdate({ targetSets: val, tabataConfig: { ...(exercise.tabataConfig || { rounds: val, workTimeSec: 20, restTimeSec: 10, sequence: [] }), rounds: val } });
-                            }}/>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              className="bg-transparent text-7xl font-black text-white outline-none w-32 italic"
+                              value={numDrafts.intervalTotal !== undefined ? numDrafts.intervalTotal : String(exercise.method === 'emom' ? (exercise.emomConfig?.durationMin || 1) : (exercise.tabataConfig?.rounds || 1))}
+                              onChange={e => {
+                                const cleaned = cleanLeadingZeros(e.target.value);
+                                setNumDrafts(d => ({ ...d, intervalTotal: cleaned }));
+                                const val = parseInt(cleaned, 10);
+                                if (!isNaN(val) && val >= 1) {
+                                  if(exercise.method === 'emom') handleUpdate({ targetSets: val, emomConfig: { ...(exercise.emomConfig || { sequence: [] }), durationMin: val } });
+                                  else handleUpdate({ targetSets: val, tabataConfig: { ...(exercise.tabataConfig || { rounds: val, workTimeSec: 20, restTimeSec: 10, sequence: [] }), rounds: val } });
+                                }
+                              }}
+                              onBlur={() => setNumDrafts(d => { const n = { ...d }; delete n.intervalTotal; return n; })}
+                            />
                         </div>
 
                         {exercise.method === 'tabata' && (
@@ -729,17 +782,25 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                     <label className="text-[8px] font-black uppercase text-white/30 tracking-widest block">Trabajo (seg)</label>
                                     <input 
                                         type="number" 
-                                        className="bg-transparent text-3xl font-black text-pink-500 outline-none w-16 text-center" 
-                                        value={exercise.tabataConfig?.workTimeSec ?? 20} 
+                                        inputMode="numeric"
+                                        min={0}
+                                        placeholder="20"
+                                        className="bg-transparent text-3xl font-black text-pink-500 placeholder:text-pink-500/25 outline-none w-16 text-center" 
+                                        value={numDrafts.tabataWork !== undefined ? numDrafts.tabataWork : String(exercise.tabataConfig?.workTimeSec ?? 20)} 
                                         onChange={e => {
-                                            const val = parseInt(e.target.value) || 0;
-                                            handleUpdate({ 
-                                                tabataConfig: { 
-                                                    ...(exercise.tabataConfig || { rounds: 8, restTimeSec: 10, sequence: [] }), 
-                                                    workTimeSec: val 
-                                                } 
-                                            });
+                                            const cleaned = cleanLeadingZeros(e.target.value);
+                                            setNumDrafts(d => ({ ...d, tabataWork: cleaned }));
+                                            const val = parseInt(cleaned, 10);
+                                            if (!isNaN(val) && val >= 0) {
+                                              handleUpdate({ 
+                                                  tabataConfig: { 
+                                                      ...(exercise.tabataConfig || { rounds: 8, restTimeSec: 10, sequence: [] }), 
+                                                      workTimeSec: val 
+                                                  } 
+                                              });
+                                            }
                                         }}
+                                        onBlur={() => setNumDrafts(d => { const n = { ...d }; delete n.tabataWork; return n; })}
                                     />
                                 </div>
                                 <div className="w-[1px] bg-white/5 self-stretch" />
@@ -747,17 +808,25 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                     <label className="text-[8px] font-black uppercase text-white/30 tracking-widest block">Descanso (seg)</label>
                                     <input 
                                         type="number" 
-                                        className="bg-transparent text-3xl font-black text-white/60 outline-none w-16 text-center" 
-                                        value={exercise.tabataConfig?.restTimeSec ?? 10} 
+                                        inputMode="numeric"
+                                        min={0}
+                                        placeholder="10"
+                                        className="bg-transparent text-3xl font-black text-white/60 placeholder:text-white/25 outline-none w-16 text-center" 
+                                        value={numDrafts.tabataRest !== undefined ? numDrafts.tabataRest : String(exercise.tabataConfig?.restTimeSec ?? 10)} 
                                         onChange={e => {
-                                            const val = parseInt(e.target.value) || 0;
-                                            handleUpdate({ 
-                                                tabataConfig: { 
-                                                    ...(exercise.tabataConfig || { rounds: 8, workTimeSec: 20, sequence: [] }), 
-                                                    restTimeSec: val 
-                                                } 
-                                            });
+                                            const cleaned = cleanLeadingZeros(e.target.value);
+                                            setNumDrafts(d => ({ ...d, tabataRest: cleaned }));
+                                            const val = parseInt(cleaned, 10);
+                                            if (!isNaN(val) && val >= 0) {
+                                              handleUpdate({ 
+                                                  tabataConfig: { 
+                                                      ...(exercise.tabataConfig || { rounds: 8, workTimeSec: 20, sequence: [] }), 
+                                                      restTimeSec: val 
+                                                  } 
+                                              });
+                                            }
                                         }}
+                                        onBlur={() => setNumDrafts(d => { const n = { ...d }; delete n.tabataRest; return n; })}
                                     />
                                 </div>
                             </div>
@@ -775,7 +844,7 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                         <button type="button" onClick={() => {
                             const key = exercise.method === 'emom' ? 'emomConfig' : 'tabataConfig';
                             const config = (exercise as any)[key] || { sequence: [] };
-                            const newItem = { exerciseId: allExercises[0].id, name: allExercises[0].name, targetReps: '10', targetLoad: '0' };
+                            const newItem = { exerciseId: allExercises[0].id, name: allExercises[0].name, targetReps: '10', targetLoad: '' };
                             handleUpdate({ [key]: { ...config, sequence: [...(config.sequence || []), newItem] } });
                         }} className="px-5 py-2.5 bg-white/5 border border-white/10 rounded-xl text-[9px] font-black uppercase tracking-widest text-white hover:bg-white hover:text-black transition-all">+ AÑADIR ITEM</button>
                     </div>
@@ -797,13 +866,13 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                     {allExercises.map(ex => <option key={ex.id} value={ex.id} className="bg-black text-white">{ex.name}</option>)}
                                 </select>
                                 <div className="flex gap-2">
-                                  <input type="text" className="w-20 bg-black border border-white/10 rounded-xl p-3 text-center text-xs font-black text-cyan-400" value={item.targetLoad || ''} onChange={e => {
+                                  <input type="text" inputMode="decimal" className="w-20 bg-black border border-white/10 rounded-xl p-3 text-center text-xs font-black text-cyan-400 placeholder:text-cyan-400/25" value={item.targetLoad === '0' ? '' : (item.targetLoad || '')} onChange={e => {
                                       const key = exercise.method === 'emom' ? 'emomConfig' : 'tabataConfig';
                                       const config = (exercise as any)[key];
                                       const seq = [...(config.sequence || [])];
-                                      seq[idx] = { ...seq[idx], targetLoad: e.target.value };
+                                      seq[idx] = { ...seq[idx], targetLoad: cleanLeadingZeros(e.target.value) };
                                       handleUpdate({ [key]: { ...config, sequence: seq } });
-                                  }} placeholder="KG"/>
+                                  }} placeholder="0"/>
                                   <input type="text" className="w-16 bg-black border border-white/10 rounded-xl p-3 text-center text-xs font-black text-white" value={item.targetReps || ''} onChange={e => {
                                       const key = exercise.method === 'emom' ? 'emomConfig' : 'tabataConfig';
                                       const config = (exercise as any)[key];

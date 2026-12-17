@@ -57,6 +57,7 @@ export const WorkoutManager: React.FC = () => {
     };
   });
 
+  const [incWeightDraft, setIncWeightDraft] = useState<string>('2.5');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [archivePreview, setArchivePreview] = useState<{
@@ -1398,7 +1399,18 @@ export const WorkoutManager: React.FC = () => {
                  <div className="grid grid-cols-1 gap-3">
                    <div>
                      <label className="text-[9px] font-black uppercase text-white/40 block mb-1">Sobrecarga Progresiva (+KG por semana · {projConfig.weeks} sem.)</label>
-                     <input type="number" step="0.5" value={projConfig.incWeight} onChange={e => setProjConfig({...projConfig, incWeight: parseFloat(e.target.value) || 0})} className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white" />
+                     <input
+                       type="text"
+                       inputMode="decimal"
+                       placeholder="0"
+                       value={incWeightDraft}
+                       onChange={e => {
+                         const cleaned = e.target.value.replace(/^0+(?=\d)/, '');
+                         setIncWeightDraft(cleaned);
+                         setProjConfig({ ...projConfig, incWeight: parseFloat(cleaned) || 0 });
+                       }}
+                       className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white placeholder:text-white/25"
+                     />
                    </div>
                  </div>
                )}

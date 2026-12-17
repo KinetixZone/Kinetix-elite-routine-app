@@ -240,6 +240,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [unlockHint, setUnlockHint] = useState(false);
   const lastUnlockTapRef = useRef<number>(0);
   const [displayUnit, setDisplayUnit] = useState<WeightUnit>(user?.preferredUnit || 'kg');
+  const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
   const [elapsed, setElapsed] = useState(0);
   const [showFeedback, setShowFeedback] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
@@ -695,7 +696,10 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   };
 
   const updateInput = (exId: string, idx: number, field: 'weights' | 'reps', val: string) => {
-    const parsed = parseFloat(val);
+    const cleaned = val.replace(/^0+(?=\d)/, '');
+    const key = `${exId}:${idx}:${field}`;
+    setRawInputs(prev => ({ ...prev, [key]: cleaned }));
+    const parsed = cleaned.trim() === '' ? NaN : parseFloat(cleaned);
     setProgress(p => {
       const exData = p.performanceData[exId] || { weights: [], reps: [] };
       const newArr = [...(exData[field] || [])];
@@ -719,7 +723,18 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     });
   };
 
+  const clearRawInput = (exId: string, idx: number, field: 'weights' | 'reps') => {
+    const key = `${exId}:${idx}:${field}`;
+    setRawInputs(prev => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleFillPreviousSession = (exIdx: number, rows: TrackingRow[]) => {
+    setRawInputs({});
     setProgress(p => {
       const nextPerf = { ...p.performanceData };
       let filledAny = false;
@@ -1029,14 +1044,14 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             <div className="flex bg-black/70 p-0.5 rounded-xl border border-white/10">
               <button
                 type="button"
-                onClick={() => setDisplayUnit('kg')}
+                onClick={() => { setRawInputs({}); setDisplayUnit('kg'); }}
                 className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${displayUnit === 'kg' ? 'bg-red-600 text-white' : 'text-white/50 hover:text-white'}`}
               >
                 KG
               </button>
               <button
                 type="button"
-                onClick={() => setDisplayUnit('lbs')}
+                onClick={() => { setRawInputs({}); setDisplayUnit('lbs'); }}
                 className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${displayUnit === 'lbs' ? 'bg-cyan-500 text-black' : 'text-white/50 hover:text-white'}`}
               >
                 LBS
@@ -1365,9 +1380,8 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                 })()}
                               </div>
                               <input 
-                                type="number" 
+                                type="text" 
                                 inputMode="decimal"
-                                step="any"
                                 disabled={touchLock}
                                 placeholder={(() => {
                                   const refKg = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
@@ -1380,24 +1394,33 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                   rowGhost ? 'placeholder-white/45' : 'placeholder-white/20'
                                 }`} 
                                 value={(() => {
+                                  const rawKey = `${row.exerciseId}:${row.globalIndex}:weights`;
+                                  if (rawInputs[rawKey] !== undefined) return rawInputs[rawKey];
                                   const v = progress.performanceData[row.exerciseId]?.weights[row.globalIndex];
-                                  return v !== undefined && !isNaN(v) ? v : '';
+                                  return v !== undefined && !isNaN(v) && v > 0 ? String(v) : '';
                                 })()} 
-                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'weights', e.target.value)} 
+                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'weights', e.target.value)}
+                                onBlur={() => clearRawInput(row.exerciseId, row.globalIndex, 'weights')}
                               />
                             </div>
                             <div className="min-w-0">
                               <span className="text-[9px] text-white/50 uppercase font-black block mb-0.5 text-center">REPS</span>
                               <input 
-                                type="number" 
+                                type="text" 
                                 inputMode="numeric"
                                 disabled={touchLock}
                                 placeholder={rowGhost && rowGhost.reps > 0 ? `${rowGhost.reps}` : row.targetReps} 
                                 className={`w-full bg-white/[0.04] rounded-xl px-2 py-2 text-base font-black text-white outline-none border border-white/10 text-center focus:border-red-500 transition-colors disabled:opacity-75 ${
                                   rowGhost ? 'placeholder-white/45' : 'placeholder-white/20'
                                 }`} 
-                                value={progress.performanceData[row.exerciseId]?.reps[row.globalIndex] || ''} 
-                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'reps', e.target.value)} 
+                                value={(() => {
+                                  const rawKey = `${row.exerciseId}:${row.globalIndex}:reps`;
+                                  if (rawInputs[rawKey] !== undefined) return rawInputs[rawKey];
+                                  const r = progress.performanceData[row.exerciseId]?.reps[row.globalIndex];
+                                  return r !== undefined && !isNaN(r) && r > 0 ? String(r) : '';
+                                })()} 
+                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'reps', e.target.value)}
+                                onBlur={() => clearRawInput(row.exerciseId, row.globalIndex, 'reps')}
                               />
                             </div>
                           </div>
