@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Workout, ProgressState, WorkoutLog, WorkoutExercise, SessionFeedback } from '../../types/kinetix';
 import { soundService } from '../../services/soundService';
 import { storageService } from '../../services/storageService';
-import { EXERCISES_DB } from '../../constants/exercises';
 import { getYoutubeEmbedUrl } from '../../lib/youtube';
 import { UnitConverterModal } from '../ui/UnitConverterModal';
 import { getWeightEquivalenceHint, WeightUnit } from '../../lib/units';
@@ -255,20 +254,39 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [isClaimingLock, setIsClaimingLock] = useState(false);
   const sessionTokenRef = useRef<string>('');
   const [exerciseNotes, setExerciseNotes] = useState<Record<string, string>>({});
+  const exerciseCatalog = useMemo(() => storageService.getExercises(), [workout.id]);
+
+  // INTERVAL TIMER MODAL (TABATA / EMOM)
+  const [intervalModal, setIntervalModal] = useState<{
+    open: boolean;
+    exercise: WorkoutExercise;
+    mode: 'tabata' | 'emom';
+    isRunning: boolean;
+    phase: 'work' | 'rest';
+    secondsLeft: number;
+    currentRound: number;
+    totalRounds: number;
+    workDuration: number;
+    restDuration: number;
+  } | null>(null);
 
   useEffect(() => {
-    return registerBackHandler(() => {
+    const unreg = registerBackHandler(() => {
       if (touchLock) return true;
+      if (intervalModal?.open) {
+        setIntervalModal(null);
+        return true;
+      }
       if (showConverter) {
         setShowConverter(false);
         return true;
       }
-      if (showFeedback) {
-        setShowFeedback(false);
-        return true;
-      }
       if (confirmExit) {
         setConfirmExit(false);
+        return true;
+      }
+      if (showFeedback) {
+        if (!isClosingSession) setShowFeedback(false);
         return true;
       }
       if (onExit) {
@@ -282,7 +300,24 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       }
       return false;
     });
-  }, [touchLock, showConverter, showFeedback, confirmExit, onExit, progress.workoutLogs.length, user?.id]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || touchLock) return;
+      if (intervalModal?.open) {
+        setIntervalModal(null);
+      } else if (showConverter) {
+        setShowConverter(false);
+      } else if (confirmExit) {
+        setConfirmExit(false);
+      } else if (showFeedback && !isClosingSession) {
+        setShowFeedback(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unreg();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [touchLock, intervalModal?.open, showConverter, showFeedback, isClosingSession, confirmExit, onExit, progress.workoutLogs.length, user?.id]);
 
   useEffect(() => {
     try {
@@ -475,20 +510,6 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     totalSeconds: number;
     endAt: number;
     exerciseName: string;
-  } | null>(null);
-
-  // INTERVAL TIMER MODAL (TABATA / EMOM)
-  const [intervalModal, setIntervalModal] = useState<{
-    open: boolean;
-    exercise: WorkoutExercise;
-    mode: 'tabata' | 'emom';
-    isRunning: boolean;
-    phase: 'work' | 'rest';
-    secondsLeft: number;
-    currentRound: number;
-    totalRounds: number;
-    workDuration: number;
-    restDuration: number;
   } | null>(null);
 
   const [copiedPrevIdx, setCopiedPrevIdx] = useState<number | null>(null);
@@ -696,7 +717,15 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   };
 
   const updateInput = (exId: string, idx: number, field: 'weights' | 'reps', val: string) => {
-    const cleaned = val.replace(/^0+(?=\d)/, '');
+    let cleaned: string;
+    if (field === 'weights') {
+      const withDot = val.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+      const dotIdx = withDot.indexOf('.');
+      const singleDot = dotIdx === -1 ? withDot : withDot.slice(0, dotIdx + 1) + withDot.slice(dotIdx + 1).replace(/\./g, '');
+      cleaned = singleDot.replace(/^0+(?=\d)/, '');
+    } else {
+      cleaned = val.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+    }
     const key = `${exId}:${idx}:${field}`;
     setRawInputs(prev => ({ ...prev, [key]: cleaned }));
     const parsed = cleaned.trim() === '' ? NaN : parseFloat(cleaned);
@@ -935,14 +964,22 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     <div 
       className="min-h-screen bg-[#050507] text-white pb-40 relative overflow-hidden select-none [-webkit-touch-callout:none]"
       onContextMenu={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         e.preventDefault();
         showBlockedActionWarning('Menú/descarga bloqueada');
       }}
       onCopy={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
         e.preventDefault();
         showBlockedActionWarning('Copia bloqueada');
       }}
-      onCut={(e) => e.preventDefault()}
+      onCut={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        e.preventDefault();
+      }}
       onDragStart={(e) => e.preventDefault()}
     >
       {/* AVISO DISCRETO DE SEGURIDAD / ANTI-COMPARTIR */}
@@ -1190,7 +1227,8 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
           const completedCount = progress.workoutLogs.filter(l => rows.some(r => r.exerciseId === l.exerciseId && r.globalIndex === l.setIndex)).length;
           const isAllDone = completedCount >= rows.length && rows.length > 0;
           const ghost = ghostMap[ex.exerciseId];
-          const dbEx = EXERCISES_DB.find(e => e.id === ex.exerciseId);
+          const dbEx = exerciseCatalog.find(e => e.id === ex.exerciseId);
+          const dbPairEx = ex.pair?.exerciseId ? exerciseCatalog.find(e => e.id === ex.pair?.exerciseId) : undefined;
 
           return (
             <div 
@@ -1304,10 +1342,21 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                   </div>
 
                   {/* BIOMECHANICAL CHECKLIST */}
-                  {dbEx?.technique && (
-                    <div className="bg-white/5 border border-white/5 px-4 py-3 rounded-2xl space-y-1">
+                  {(dbEx?.technique || dbPairEx?.technique) && (
+                    <div className="bg-white/5 border border-white/5 px-4 py-3 rounded-2xl space-y-1.5">
                       <p className="text-[8px] font-black text-white/40 uppercase tracking-widest">Patrón Biomecánico</p>
-                      <p className="text-xs text-white/70 font-medium italic">{dbEx.technique}</p>
+                      {dbEx?.technique && (
+                        <p className="text-xs text-white/70 font-medium italic">
+                          {dbPairEx?.technique ? <span className="text-yellow-400 not-italic font-black mr-1.5">A:</span> : null}
+                          {dbEx.technique}
+                        </p>
+                      )}
+                      {dbPairEx?.technique && (
+                        <p className="text-xs text-blue-300/80 font-medium italic">
+                          <span className="text-blue-400 not-italic font-black mr-1.5">B:</span>
+                          {dbPairEx.technique}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -1382,10 +1431,11 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                               <input 
                                 type="text" 
                                 inputMode="decimal"
+                                enterKeyHint="next"
                                 disabled={touchLock}
                                 placeholder={(() => {
                                   const refKg = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
-                                  if (!refKg) return '0';
+                                  if (!refKg) return '—';
                                   return displayUnit === 'lbs'
                                     ? `${Math.round(refKg * 2.20462 * 10) / 10}`
                                     : `${refKg}`;
@@ -1399,6 +1449,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                   const v = progress.performanceData[row.exerciseId]?.weights[row.globalIndex];
                                   return v !== undefined && !isNaN(v) && v > 0 ? String(v) : '';
                                 })()} 
+                                onFocus={e => e.currentTarget.select()}
                                 onChange={e => updateInput(row.exerciseId, row.globalIndex, 'weights', e.target.value)}
                                 onBlur={() => clearRawInput(row.exerciseId, row.globalIndex, 'weights')}
                               />
@@ -1408,6 +1459,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                               <input 
                                 type="text" 
                                 inputMode="numeric"
+                                enterKeyHint="done"
                                 disabled={touchLock}
                                 placeholder={rowGhost && rowGhost.reps > 0 ? `${rowGhost.reps}` : row.targetReps} 
                                 className={`w-full bg-white/[0.04] rounded-xl px-2 py-2 text-base font-black text-white outline-none border border-white/10 text-center focus:border-red-500 transition-colors disabled:opacity-75 ${
@@ -1419,6 +1471,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                   const r = progress.performanceData[row.exerciseId]?.reps[row.globalIndex];
                                   return r !== undefined && !isNaN(r) && r > 0 ? String(r) : '';
                                 })()} 
+                                onFocus={e => e.currentTarget.select()}
                                 onChange={e => updateInput(row.exerciseId, row.globalIndex, 'reps', e.target.value)}
                                 onBlur={() => clearRawInput(row.exerciseId, row.globalIndex, 'reps')}
                               />
@@ -1761,8 +1814,14 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
 
       {/* INTERVAL TIMER MODAL (TABATA / EMOM) */}
       {intervalModal && intervalModal.open && (
-        <div className="fixed inset-0 z-[150] bg-black/95 backdrop-blur-md flex items-center justify-center p-6 animate-in zoom-in-95">
-          <div className="bg-[#121215] w-full max-w-sm rounded-[36px] border border-red-600/30 p-8 shadow-2xl text-center space-y-6 relative overflow-hidden">
+        <div
+          onClick={() => setIntervalModal(null)}
+          className="fixed inset-0 z-[150] bg-black/95 backdrop-blur-md flex items-center justify-center p-6 animate-in zoom-in-95"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-[#121215] w-full max-w-sm rounded-[36px] border border-red-600/30 p-8 shadow-2xl text-center space-y-6 relative overflow-hidden"
+          >
             {/* Background ambient glow */}
             <div className={`absolute inset-0 blur-[90px] pointer-events-none transition-colors duration-1000 ${
               intervalModal.phase === 'work' ? 'bg-red-600/15' : 'bg-cyan-500/15'
@@ -1846,8 +1905,14 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
 
       {/* FEEDBACK & MISSION DEBRIEF MODAL */}
       {showFeedback && (
-        <div className="fixed inset-0 z-[200] bg-black/95 flex items-center justify-center p-4 md:p-6 animate-in zoom-in-95">
-          <div className="bg-[#121215] w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] border border-white/10 p-6 md:p-8 shadow-2xl space-y-6 relative">
+        <div
+          onClick={() => { if (!isClosingSession) setShowFeedback(false); }}
+          className="fixed inset-0 z-[200] bg-black/95 flex items-center justify-center p-4 md:p-6 animate-in zoom-in-95"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-[#121215] w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] border border-white/10 p-6 md:p-8 shadow-2xl space-y-6 relative"
+          >
             {!aiDebrief && (
               <>
                 <div className="text-center">

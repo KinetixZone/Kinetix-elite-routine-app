@@ -121,6 +121,11 @@ const App: React.FC = () => {
     }
   }, [user]);
 
+  const navHistoryRef = React.useRef(navHistory);
+  navHistoryRef.current = navHistory;
+  const forwardHistoryRef = React.useRef(forwardHistory);
+  forwardHistoryRef.current = forwardHistory;
+
   const navigateTo = useCallback((nextView: AppView) => {
     if (nextView === 'crm') {
       try {
@@ -128,13 +133,12 @@ const App: React.FC = () => {
       } catch {}
       setCrmBadgeCount(0);
     }
-    setView(prev => {
-      if (prev === nextView) return prev;
-      setNavHistory(h => [...h.slice(-15), prev]);
-      setForwardHistory([]);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return nextView;
-    });
+    const curr = viewRef.current;
+    if (curr === nextView) return;
+    setNavHistory(h => [...h.slice(-15), curr]);
+    setForwardHistory([]);
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const rootView: AppView = user?.role === 'client' ? 'athlete_home' : 'home';
@@ -143,39 +147,32 @@ const App: React.FC = () => {
     if (triggerTopBackHandler()) {
       return;
     }
-    setNavHistory(h => {
-      if (h.length === 0) {
-        setView(curr => {
-          if (curr !== rootView) {
-            setForwardHistory(f => [curr, ...f.slice(0, 14)]);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            return rootView;
-          }
-          return curr;
-        });
-        return h;
-      }
-      const prev = h[h.length - 1];
-      setView(curr => {
+    const hist = navHistoryRef.current;
+    const curr = viewRef.current;
+    if (hist.length === 0) {
+      if (curr !== rootView) {
         setForwardHistory(f => [curr, ...f.slice(0, 14)]);
+        setView(rootView);
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        return prev;
-      });
-      return h.slice(0, -1);
-    });
+      }
+      return;
+    }
+    const prev = hist[hist.length - 1];
+    setNavHistory(hist.slice(0, -1));
+    setForwardHistory(f => [curr, ...f.slice(0, 14)]);
+    setView(prev);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [rootView]);
 
   const goForward = useCallback(() => {
-    setForwardHistory(f => {
-      if (f.length === 0) return f;
-      const next = f[0];
-      setView(curr => {
-        setNavHistory(h => [...h.slice(-15), curr]);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return next;
-      });
-      return f.slice(1);
-    });
+    const fwd = forwardHistoryRef.current;
+    if (fwd.length === 0) return;
+    const next = fwd[0];
+    const curr = viewRef.current;
+    setForwardHistory(fwd.slice(1));
+    setNavHistory(h => [...h.slice(-15), curr]);
+    setView(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   useEffect(() => {
@@ -470,7 +467,9 @@ const App: React.FC = () => {
     await storageService.saveSessionLogs(enrichedLogs);
     await storageService.markSessionComplete(currentWorkout.id, user?.id, progress.sessionFeedback);
     await refreshWorkoutContext();
-    const cameFromAthleteHome = navHistory[navHistory.length - 1] === 'athlete_home';
+    const cameFromAthleteHome = navHistory.includes('athlete_home');
+    setNavHistory(h => h.filter(v => v !== 'tracker'));
+    setForwardHistory(f => f.filter(v => v !== 'tracker'));
     setView(user?.role === 'client' || cameFromAthleteHome ? 'athlete_home' : 'home');
   };
 
@@ -504,7 +503,12 @@ const App: React.FC = () => {
                   workout={currentWorkout}
                   user={user}
                   onFinish={handleFinishWorkout}
-                  onExit={() => navigateTo('athlete_home')}
+                  onExit={() => {
+                    setNavHistory(h => h.filter(v => v !== 'tracker'));
+                    setForwardHistory(f => f.filter(v => v !== 'tracker'));
+                    setView('athlete_home');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                 />
             ) : (
                 <AthleteHome 
@@ -560,7 +564,7 @@ const App: React.FC = () => {
                 </button>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap justify-start lg:justify-end">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0 lg:overflow-visible lg:flex-wrap justify-start lg:justify-end">
                 {/* Navegación Global Anterior / Siguiente para Coach y Dueños */}
                 <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-xl p-0.5">
                     <button

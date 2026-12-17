@@ -1738,8 +1738,8 @@ class StorageService {
           cloned.exercises = cloned.exercises.map(ex => {
               if (incrementWeight > 0 && ex.targetLoad) {
                   ex.targetLoad = ex.targetLoad.split(',').map(v => {
-                      const num = parseFloat(v.trim());
-                      return isNaN(num) ? v : (num + (incrementWeight * (w - 1))).toString();
+                      const num = parseFloat(v.trim().replace(/,/g, '.'));
+                      return isNaN(num) || num <= 0 ? v.trim() : (num + (incrementWeight * (w - 1))).toString();
                   }).join(', ');
               }
               return ex;
@@ -2553,6 +2553,7 @@ class StorageService {
     options?: { markUnresolved?: boolean }
   ): { workout: Workout; changed: boolean; repairedCount: number; markedCount: number } {
     const idMap = new Map(catalog.map(e => [e.id, e]));
+    const firstDefaultCue = (idMap.get('ch-01')?.technique || '').trim();
     let changed = false;
     let repairedCount = 0;
     let markedCount = 0;
@@ -2575,6 +2576,17 @@ class StorageService {
             nextBlock.videoUrl = matchedEx!.videoUrl;
             changed = true;
           }
+          if (matchedEx?.technique) {
+            const trimmedCue = (nextBlock.coachCue || '').trim();
+            const isInheritedDefaultBug =
+              matchedEx.id !== 'ch-01' &&
+              !!firstDefaultCue &&
+              trimmedCue === firstDefaultCue;
+            if (!trimmedCue || isInheritedDefaultBug) {
+              nextBlock.coachCue = matchedEx.technique;
+              changed = true;
+            }
+          }
         } else {
           const resolved = this.resolveExerciseId(block.exerciseId, block.name, catalog);
           if (resolved) {
@@ -2583,6 +2595,16 @@ class StorageService {
             nextBlock.name = this.stripUnavailableName(block.name) || matchedEx?.name || block.name;
             if (this.shouldUpgradeVideoUrl(resolved, nextBlock.videoUrl, matchedEx?.videoUrl)) {
               nextBlock.videoUrl = matchedEx!.videoUrl;
+            }
+            if (matchedEx?.technique) {
+              const trimmedCue = (nextBlock.coachCue || '').trim();
+              const isInheritedDefaultBug =
+                matchedEx.id !== 'ch-01' &&
+                !!firstDefaultCue &&
+                trimmedCue === firstDefaultCue;
+              if (!trimmedCue || isInheritedDefaultBug) {
+                nextBlock.coachCue = matchedEx.technique;
+              }
             }
             delete nextBlock.isUnavailable;
             changed = true;

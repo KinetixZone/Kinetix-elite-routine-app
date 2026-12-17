@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { toLbs, toKg } from '../../lib/units';
 
 interface Props {
@@ -11,16 +11,34 @@ export const UnitConverterModal: React.FC<Props> = ({ isOpen, onClose, initialVa
   const [val, setVal] = useState<string>(initialValue !== undefined ? String(initialValue) : '80');
   const [mode, setMode] = useState<'kg_to_lbs' | 'lbs_to_kg'>('kg_to_lbs');
 
+  useEffect(() => {
+    if (isOpen && initialValue !== undefined) {
+      setVal(String(initialValue));
+    }
+  }, [isOpen, initialValue]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  const num = parseFloat(val) || 0;
+  const num = parseFloat(val.replace(/,/g, '.')) || 0;
   const converted = mode === 'kg_to_lbs' ? toLbs(num) : toKg(num);
 
   const quickValues = mode === 'kg_to_lbs' ? [20, 40, 60, 80, 100, 140] : [45, 90, 135, 185, 225, 315];
 
   return (
-    <div className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-      <div className="bg-[#0F0F11] border border-cyan-500/40 w-full max-w-sm rounded-[32px] p-6 shadow-[0_0_50px_rgba(0,240,255,0.2)] space-y-6 relative">
+    <div onClick={onClose} className="fixed inset-0 z-[3000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+      <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] border border-cyan-500/40 w-full max-w-sm rounded-[32px] p-6 shadow-[0_0_50px_rgba(0,240,255,0.2)] space-y-6 relative">
         <div className="flex justify-between items-center pb-2 border-b border-white/5">
           <div className="flex items-center gap-2">
             <span className="text-lg">⚖️</span>
@@ -62,9 +80,15 @@ export const UnitConverterModal: React.FC<Props> = ({ isOpen, onClose, initialVa
             <input 
               type="text" 
               inputMode="decimal"
-              placeholder="0"
-              value={val} 
-              onChange={e => setVal(e.target.value.replace(/^0+(?=\d)/, ''))}
+              placeholder="—"
+              value={val}
+              onFocus={e => e.currentTarget.select()}
+              onChange={e => {
+                const withDot = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                const dotIdx = withDot.indexOf('.');
+                const single = dotIdx === -1 ? withDot : withDot.slice(0, dotIdx + 1) + withDot.slice(dotIdx + 1).replace(/\./g, '');
+                setVal(single.replace(/^0+(?=\d)/, ''));
+              }}
               className="w-32 bg-transparent text-4xl font-black italic text-center text-white outline-none border-b-2 border-cyan-400 focus:border-red-500 transition-colors" 
               autoFocus
             />

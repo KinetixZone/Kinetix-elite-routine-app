@@ -7,12 +7,24 @@ import { registerBackHandler } from '../../lib/backInterceptor';
 
 // --- SUB-COMPONENT: VIDEO MODAL ---
 const ExerciseVideoModal: React.FC<{ url: string; onClose: () => void }> = ({ url, onClose }) => {
+  useEffect(() => {
+    if (!url) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [url, onClose]);
+
   if (!url) return null;
   const embedUrl = getYoutubeEmbedUrl(url, true);
 
   return (
-    <div className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-300">
-       <div className="relative w-full max-w-3xl flex flex-col gap-4 bg-[#0F0F11] border border-white/10 p-6 rounded-[36px] shadow-2xl">
+    <div onClick={onClose} className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-300">
+       <div onClick={e => e.stopPropagation()} className="relative w-full max-w-3xl flex flex-col gap-4 bg-[#0F0F11] border border-white/10 p-6 rounded-[36px] shadow-2xl">
           <div className="flex justify-between items-center pb-2 border-b border-white/10">
             <h3 className="text-sm font-black uppercase tracking-wider text-white">Demostración Técnica YouTube</h3>
             <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/20 text-white flex items-center justify-center font-bold transition-colors">✕</button>
@@ -64,6 +76,17 @@ const ExerciseEditModal: React.FC<{ exercise?: Exercise; onClose: () => void; on
   const muscleGroups = ['Pecho', 'Espalda', 'Piernas', 'Bíceps', 'Tríceps', 'Hombro', 'Glúteo', 'Abdomen', 'Movilidad & Flexibilidad', 'Funcional', 'Halterofilia', 'Cardio / Metabólico'];
   const validId = getYoutubeVideoId(formData.videoUrl);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const handleSaveClick = () => {
     if (!formData.name.trim()) {
       setFormErr('Ingresa el nombre del ejercicio.');
@@ -79,8 +102,8 @@ const ExerciseEditModal: React.FC<{ exercise?: Exercise; onClose: () => void; on
   };
 
   return (
-    <div className="fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-6 animate-in slide-in-from-bottom-10 duration-300">
-      <div className="bg-[#0F0F11] w-full max-w-lg rounded-t-[32px] md:rounded-[32px] border border-white/10 p-6 md:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+    <div onClick={onClose} className="fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-6 animate-in slide-in-from-bottom-10 duration-300">
+      <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] w-full max-w-lg rounded-t-[32px] md:rounded-[32px] border border-white/10 p-6 md:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center">
           <h2 className="text-2xl font-black uppercase italic tracking-tighter text-white">
             {exercise ? 'Editar Ejercicio & Link' : 'Nuevo Ejercicio'}
@@ -411,7 +434,7 @@ export const ExerciseLibrary: React.FC<{ isEmbedded?: boolean; onBack?: () => vo
        )}
 
        {/* SEARCH CON AUTOCOMPLETADO & FILTER BAR */}
-       <div className="sticky top-0 z-30 bg-[#050507]/95 backdrop-blur-xl py-4 -mx-4 px-4 md:mx-0 md:px-0 border-b border-white/5 mb-6 space-y-3">
+       <div className={`sticky ${isEmbedded ? 'top-0' : 'top-[92px] lg:top-[56px]'} z-30 bg-[#050507]/95 backdrop-blur-xl py-4 -mx-4 px-4 md:mx-0 md:px-0 border-b border-white/5 mb-6 space-y-3`}>
           <div ref={searchBoxRef} className="relative">
              <input 
                type="text" 

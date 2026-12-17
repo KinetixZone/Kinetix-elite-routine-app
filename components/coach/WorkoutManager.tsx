@@ -624,7 +624,7 @@ export const WorkoutManager: React.FC = () => {
         name: chosen.name,
         targetSets: 3,
         targetReps: '10',
-        targetLoad: '0',
+        targetLoad: '',
         targetRest: 90,
         targetRir: '2',
         tempo: '3-0-1-0',
@@ -640,7 +640,7 @@ export const WorkoutManager: React.FC = () => {
   };
 
   return (
-    <div className="pt-6 md:pt-8 pb-28 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
+    <div className="pt-6 md:pt-8 pb-32 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
        <div className="mb-8 flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4">
           <div>
              <p className="text-[10px] font-black text-red-600 uppercase tracking-[0.4em] mb-1">Control Total Coach & Dueña</p>
@@ -1661,13 +1661,14 @@ export const WorkoutManager: React.FC = () => {
                           Duración Estimada (min · Auto: ~{estimateTemplateDuration(editingTemplate)}m)
                         </label>
                         <input
-                          type="number"
-                          min={5}
-                          max={180}
+                          type="text"
+                          inputMode="numeric"
                           placeholder={`${estimateTemplateDuration(editingTemplate)}`}
                           value={editingTemplate.estimatedDurationMin ?? editingTemplate.exercises?.[0]?._tplDuration ?? ''}
+                          onFocus={e => e.currentTarget.select()}
                           onChange={e => {
-                            const val = parseInt(e.target.value, 10);
+                            const cleaned = e.target.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+                            const val = parseInt(cleaned, 10);
                             updateEditingWithUndo({
                               ...editingTemplate,
                               estimatedDurationMin: !isNaN(val) && val > 0 ? val : undefined

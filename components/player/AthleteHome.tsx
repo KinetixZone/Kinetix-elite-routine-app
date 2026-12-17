@@ -153,46 +153,45 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
     }, 80);
   };
 
+  const activeTabRef = React.useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const tabHistoryRef = React.useRef(tabHistory);
+  tabHistoryRef.current = tabHistory;
+  const tabForwardRef = React.useRef(tabForward);
+  tabForwardRef.current = tabForward;
+
   const switchTab = (next: 'train' | 'progress' | 'profile') => {
-    setActiveTab(prev => {
-      if (prev === next) return prev;
-      setTabHistory(h => [...h.slice(-10), prev]);
-      setTabForward([]);
-      return next;
-    });
+    const curr = activeTabRef.current;
+    if (curr === next) return;
+    setTabHistory(h => [...h.slice(-10), curr]);
+    setTabForward([]);
+    setActiveTab(next);
   };
 
   const goTabBack = () => {
-    setTabHistory(h => {
-      if (h.length === 0) {
-        setActiveTab(curr => {
-          if (curr !== 'train') {
-            setTabForward(f => [curr, ...f]);
-            return 'train';
-          }
-          return curr;
-        });
-        return h;
-      }
-      const prev = h[h.length - 1];
-      setActiveTab(curr => {
+    const hist = tabHistoryRef.current;
+    const curr = activeTabRef.current;
+    if (hist.length === 0) {
+      if (curr !== 'train') {
         setTabForward(f => [curr, ...f]);
-        return prev;
-      });
-      return h.slice(0, -1);
-    });
+        setActiveTab('train');
+      }
+      return;
+    }
+    const prev = hist[hist.length - 1];
+    setTabHistory(hist.slice(0, -1));
+    setTabForward(f => [curr, ...f]);
+    setActiveTab(prev);
   };
 
   const goTabForward = () => {
-    setTabForward(f => {
-      if (f.length === 0) return f;
-      const next = f[0];
-      setActiveTab(curr => {
-        setTabHistory(h => [...h.slice(-10), curr]);
-        return next;
-      });
-      return f.slice(1);
-    });
+    const fwd = tabForwardRef.current;
+    if (fwd.length === 0) return;
+    const next = fwd[0];
+    const curr = activeTabRef.current;
+    setTabForward(fwd.slice(1));
+    setTabHistory(h => [...h.slice(-10), curr]);
+    setActiveTab(next);
   };
 
   useEffect(() => {
@@ -782,7 +781,12 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                             </div>
 
                             <div className="divide-y divide-white/10">
-                                {(showAllPreview ? currentWorkout.exercises : currentWorkout.exercises.slice(0, 4)).map((ex, idx) => (
+                                {(showAllPreview ? currentWorkout.exercises : currentWorkout.exercises.slice(0, 4)).map((ex, idx) => {
+                                    const catalogMatch = storageService.getExercises().find(
+                                      c => c.id === ex.exerciseId || c.name.toLowerCase() === (ex.name || '').toLowerCase()
+                                    );
+                                    const cueText = (ex.coachCue || '').trim() || (catalogMatch?.technique || '').trim();
+                                    return (
                                     <div key={idx} className="py-3.5 flex items-start justify-between gap-4">
                                         <div className="flex items-start gap-3.5 min-w-0">
                                             <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-xs font-black text-white/80 shrink-0 tabular-nums">
@@ -799,9 +803,9 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                                     {ex.targetRest ? ` · Descanso ${ex.targetRest}s` : ''}
                                                     {ex.method && ex.method !== 'standard' ? ` · ${METHOD_LABEL[ex.method] || ex.method}` : ''}
                                                 </p>
-                                                {ex.coachCue && (
+                                                {cueText && (
                                                     <p className="text-[11px] text-cyan-300/85 mt-1 leading-relaxed">
-                                                        Indicación: {ex.coachCue}
+                                                        Indicación: {cueText}
                                                     </p>
                                                 )}
                                             </div>
@@ -810,7 +814,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                             {ex.videoUrl ? '🎥 Video' : ''}
                                         </span>
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                             {currentWorkout.exercises.length > 4 && (
                               <button
@@ -829,7 +834,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
 
                  {/* NOTA DEL COACH SINCRONIZADA (LECTURA 0-TOKENS PARA ATLETA) */}
                  {user.isActive !== false && (() => {
-                   const coachNote = user.coachNote?.trim() || currentWorkout?.exercises?.find(ex => ex.coachCue?.trim())?.coachCue?.trim();
+                   const coachNote = user.coachNote?.trim();
                    if (!coachNote) return null;
                    return (
                      <section className="bg-[#0F0F11] border border-cyan-500/30 rounded-3xl p-5 flex items-start gap-3.5">

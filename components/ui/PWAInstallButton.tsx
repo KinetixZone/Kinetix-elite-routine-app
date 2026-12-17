@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { registerBackHandler } from '../../lib/backInterceptor';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -55,6 +56,25 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
+  useEffect(() => {
+    if (!showGuide) return;
+    const unreg = registerBackHandler(() => {
+      setShowGuide(false);
+      return true;
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setShowGuide(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      unreg();
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showGuide]);
+
   if (isInstalled) return null;
 
   return (
@@ -73,8 +93,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
       </button>
 
       {showGuide && (
-        <div className="fixed inset-0 z-[2500] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#0F0F11] border border-cyan-500/30 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
+        <div onClick={() => setShowGuide(false)} className="fixed inset-0 z-[2500] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] border border-cyan-500/30 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black uppercase italic text-white">Instalar en tu Celular</h3>
               <button type="button" onClick={() => setShowGuide(false)} className="text-white/50 hover:text-white text-sm px-2">✕</button>

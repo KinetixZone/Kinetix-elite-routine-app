@@ -41,6 +41,19 @@ const AthleteFormModal: React.FC<{
 
     const [usernameManuallyEdited, setUsernameManuallyEdited] = useState(!!athlete?.username);
     const [formError, setFormError] = useState<string | null>(null);
+    const [ageDraft, setAgeDraft] = useState<string>(formData.age ? String(formData.age) : '');
+    const [weightDraft, setWeightDraft] = useState<string>(formData.weight ? String(formData.weight) : '');
+
+    useEffect(() => {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
 
     const generateRandomPassword = () => {
         const rand = Math.floor(1000 + Math.random() * 9000);
@@ -110,8 +123,8 @@ const AthleteFormModal: React.FC<{
     };
 
     return (
-        <div className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 animate-in zoom-in-95">
-            <div className="bg-[#0F0F11] w-full max-w-2xl rounded-[40px] border border-white/10 p-8 shadow-2xl flex flex-col max-h-[90vh] overflow-y-auto custom-scrollbar">
+        <div onClick={onClose} className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 animate-in zoom-in-95">
+            <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] w-full max-w-2xl rounded-[40px] border border-white/10 p-8 shadow-2xl flex flex-col max-h-[90vh] overflow-y-auto custom-scrollbar">
                 <div className="flex justify-between items-center mb-6 border-b border-white/5 pb-4">
                     <div>
                         <h2 className="text-2xl font-black uppercase italic tracking-tighter text-white">
@@ -259,11 +272,38 @@ const AthleteFormModal: React.FC<{
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">Edad</label>
-                                <input type="number" className="w-full bg-black border border-white/10 rounded-xl p-3 text-white font-bold" value={formData.age || ''} onChange={e => setFormData({...formData, age: parseInt(e.target.value) || 0})} placeholder="Años" />
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  className="w-full bg-black border border-white/10 rounded-xl p-3 text-white font-bold outline-none focus:border-red-600"
+                                  value={ageDraft}
+                                  onFocus={e => e.currentTarget.select()}
+                                  onChange={e => {
+                                    const cleaned = e.target.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+                                    setAgeDraft(cleaned);
+                                    setFormData({ ...formData, age: parseInt(cleaned, 10) || 0 });
+                                  }}
+                                  placeholder="Años"
+                                />
                             </div>
                             <div className="space-y-2">
                                 <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">Peso (KG)</label>
-                                <input type="number" inputMode="decimal" step="0.5" className="w-full bg-black border border-white/10 rounded-xl p-3 text-white font-bold" value={formData.weight || ''} onChange={e => setFormData({...formData, weight: parseFloat(e.target.value.replace(/^0+(?=\d)/, '')) || 0})} placeholder="KG" />
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  className="w-full bg-black border border-white/10 rounded-xl p-3 text-white font-bold outline-none focus:border-red-600"
+                                  value={weightDraft}
+                                  onFocus={e => e.currentTarget.select()}
+                                  onChange={e => {
+                                    const withDot = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                                    const dotIdx = withDot.indexOf('.');
+                                    const single = dotIdx === -1 ? withDot : withDot.slice(0, dotIdx + 1) + withDot.slice(dotIdx + 1).replace(/\./g, '');
+                                    const cleaned = single.replace(/^0+(?=\d)/, '');
+                                    setWeightDraft(cleaned);
+                                    setFormData({ ...formData, weight: parseFloat(cleaned) || 0 });
+                                  }}
+                                  placeholder="KG"
+                                />
                             </div>
                         </div>
                     </div>
@@ -310,9 +350,19 @@ const VenueSchedulerModal: React.FC<{ athlete: User; onClose: () => void; onAppl
         calendarService.batchScheduleVenue(athlete.id, config.startDate, config.weeks, config.days, config.mode === 'set_venue');
         onApply();
     };
+    useEffect(() => {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
     return (
-        <div className="fixed inset-0 z-[1000] bg-black/90 backdrop-blur-sm flex items-center justify-center p-6 animate-in zoom-in-95 duration-300">
-            <div className="bg-[#0F0F11] w-full max-w-md rounded-[40px] border border-white/10 p-8 shadow-2xl relative overflow-hidden">
+        <div onClick={onClose} className="fixed inset-0 z-[1000] bg-black/90 backdrop-blur-sm flex items-center justify-center p-6 animate-in zoom-in-95 duration-300">
+            <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] w-full max-w-md rounded-[40px] border border-white/10 p-8 shadow-2xl relative overflow-hidden">
                 <h2 className="text-2xl font-black uppercase italic tracking-tighter mb-6">Agenda de Clases</h2>
                 <div className="space-y-6">
                     <div className="flex bg-white/5 p-1 rounded-xl">
@@ -650,7 +700,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
       !!showImportModal ||
       !!selectedAthlete;
     if (!hasLayer) return;
-    return registerBackHandler(() => {
+    const handleTopLayerClose = (): boolean => {
       if (showMasterChoiceModal) {
         setShowMasterChoiceModal(false);
         return true;
@@ -689,7 +739,22 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
         return true;
       }
       return false;
-    });
+    };
+    const unreg = registerBackHandler(handleTopLayerClose);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showMasterChoiceModal) { setShowMasterChoiceModal(false); return; }
+      if (showPropagateModal) { setShowPropagateModal(false); return; }
+      if (assigningDate) { setAssigningDate(null); return; }
+      if (showCustomModal) { setShowCustomModal(false); return; }
+      if (showImportModal) { setShowImportModal(false); return; }
+      if (editingInstance) { setEditingInstance(null); setClickedEvent(null); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unreg();
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [
     showMasterChoiceModal,
     showPropagateModal,
@@ -775,32 +840,9 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
   const applyDirectiveToUpcomingWorkout = async (customCue?: string) => {
     const cueToApply = (customCue ?? coachNoteDraft).trim() || localDirective?.primaryDirective;
     if (!selectedAthlete || !cueToApply) return;
-    const events = calendarService
-      .getEvents()
-      .filter(e => e.athleteIds.includes(selectedAthlete.id) && e.type === 'workout' && e.workoutTemplateId)
-      .sort((a, b) => a.start.localeCompare(b.start));
-    const todayIso = storageService.getLocalTodayIso();
-    const nextEvt = events.find(e => e.start.split('T')[0] >= todayIso) || events[events.length - 1];
-    if (!nextEvt || !nextEvt.workoutTemplateId) {
-      setToastMsg('Asigna primero una rutina en el Calendario para aplicarle esta nota.');
-      setTimeout(() => setToastMsg(null), 4000);
-      return;
-    }
-    const targetWorkout =
-      storageService.getWorkoutById(nextEvt.workoutTemplateId) ||
-      (await storageService.getTemplateByIdCloud(nextEvt.workoutTemplateId));
-    if (!targetWorkout || !targetWorkout.exercises || targetWorkout.exercises.length === 0) {
-      setToastMsg('La rutina programada no tiene ejercicios editables aún.');
-      setTimeout(() => setToastMsg(null), 3500);
-      return;
-    }
-    const cloned: Workout = JSON.parse(JSON.stringify(targetWorkout));
-    cloned.exercises[0] = {
-      ...cloned.exercises[0],
-      coachCue: cueToApply
-    };
-    await storageService.saveUserSpecificWorkout(cloned);
-    setToastMsg(`✅ Nota aplicada a "${cloned.name}" (${nextEvt.start.split('T')[0]})`);
+    setCoachNoteDraft(cueToApply);
+    await handleUpdateUser({ coachNote: cueToApply });
+    setToastMsg(`✅ Directriz guardada para ${selectedAthlete.name.split(' ')[0]} (sin alterar indicaciones técnicas por ejercicio)`);
     setTimeout(() => setToastMsg(null), 4000);
   };
 
@@ -947,8 +989,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
             clone.exercises = clone.exercises.map(ex => {
                 if (ex.targetLoad) {
                     ex.targetLoad = ex.targetLoad.split(',').map(l => {
-                        const parsed = parseFloat(l.trim());
-                        return isNaN(parsed) ? l : (parsed + (propagateWeightInc * w)).toString();
+                        const parsed = parseFloat(l.trim().replace(/,/g, '.'));
+                        return isNaN(parsed) || parsed <= 0 ? l.trim() : (parsed + (propagateWeightInc * w)).toString();
                     }).join(', ');
                 }
                 return ex;
@@ -1612,9 +1654,14 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                             >
                               {selectedAthlete.isUnlimited ? '∞ Sin Corte Activo' : 'Activar Sin Corte'}
                             </button>
-                            <div onClick={() => handleUpdateUser({ isActive: selectedAthlete.isActive === false })} className={`w-14 h-8 rounded-full p-1 cursor-pointer transition-colors ${selectedAthlete.isActive !== false ? 'bg-green-600' : 'bg-red-600'}`}>
+                            <button
+                              type="button"
+                              aria-label={selectedAthlete.isActive !== false ? 'Pausar cuenta de atleta' : 'Activar cuenta de atleta'}
+                              onClick={() => handleUpdateUser({ isActive: selectedAthlete.isActive === false })}
+                              className={`w-14 h-8 rounded-full p-1 cursor-pointer transition-colors ${selectedAthlete.isActive !== false ? 'bg-green-600' : 'bg-red-600'}`}
+                            >
                                 <div className={`w-6 h-6 bg-white rounded-full transition-all ${selectedAthlete.isActive !== false ? 'translate-x-6' : ''}`} />
-                            </div>
+                            </button>
                         </div>
                     </div>
 
@@ -2250,7 +2297,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                 name: found.name,
                                 targetSets: 4,
                                 targetReps: '10',
-                                targetLoad: '0',
+                                targetLoad: '',
                                 targetRest: 90,
                                 targetRir: '2',
                                 tempo: '3-0-1-0',
@@ -2285,8 +2332,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
 
       {/* MODAL: ASIGNACIÓN DE RUTINAS PREGUARDADAS + PROPAGACIÓN */}
       {assigningDate && (
-          <div className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 md:p-6 animate-in zoom-in-95">
-              <div className="bg-[#0F0F11] w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] border border-white/10 p-6 md:p-8 shadow-2xl relative space-y-6">
+          <div onClick={() => setAssigningDate(null)} className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 md:p-6 animate-in zoom-in-95">
+              <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] border border-white/10 p-6 md:p-8 shadow-2xl relative space-y-6">
                   <div>
                     <h2 className="text-2xl font-black uppercase italic tracking-tighter text-white">Asignar Rutina</h2>
                     <p className="text-[9px] text-white/40 font-bold uppercase tracking-widest mt-1">
@@ -2396,8 +2443,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                           instance.exercises = instance.exercises.map(ex => {
                                               if (ex.targetLoad) {
                                                   ex.targetLoad = ex.targetLoad.split(',').map(l => {
-                                                      const parsed = parseFloat(l.trim());
-                                                      return isNaN(parsed) ? l : (parsed + (assignProgWeight * w)).toString();
+                                                      const parsed = parseFloat(l.trim().replace(/,/g, '.'));
+                                                      return isNaN(parsed) || parsed <= 0 ? l.trim() : (parsed + (assignProgWeight * w)).toString();
                                                   }).join(', ');
                                               }
                                               return ex;
@@ -2446,8 +2493,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
       {showMasterChoiceModal && editingInstance && (() => {
         const matchedMaster = findMatchingMasterTemplate(editingInstance.name);
         return (
-          <div className="fixed inset-0 z-[3000] bg-black/90 backdrop-blur-md flex items-center justify-center p-5 animate-in zoom-in-95">
-            <div className="bg-[#0F0F11] w-full max-w-md rounded-[32px] border border-purple-500/35 p-6 sm:p-7 space-y-5 shadow-2xl">
+          <div onClick={() => setShowMasterChoiceModal(false)} className="fixed inset-0 z-[3000] bg-black/90 backdrop-blur-md flex items-center justify-center p-5 animate-in zoom-in-95">
+            <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] w-full max-w-md rounded-[32px] border border-purple-500/35 p-6 sm:p-7 space-y-5 shadow-2xl">
               <div className="space-y-1">
                 <p className="text-[9px] font-black uppercase tracking-widest text-purple-300">Control del Coach</p>
                 <h3 className="text-xl font-black uppercase italic text-white">¿Cómo guardar en Plantilla Master?</h3>
@@ -2503,8 +2550,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
 
       {/* MODAL: PROPAGACIÓN DE RUTINA ACTUAL */}
       {showPropagateModal && editingInstance && (
-        <div className="fixed inset-0 z-[3000] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 animate-in zoom-in-95">
-          <div className="bg-[#0F0F11] w-full max-w-md rounded-[32px] border border-white/10 p-8 space-y-6">
+        <div onClick={() => setShowPropagateModal(false)} className="fixed inset-0 z-[3000] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 animate-in zoom-in-95">
+          <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] w-full max-w-md rounded-[32px] border border-white/10 p-8 space-y-6">
             <h3 className="text-xl font-black uppercase italic text-white">Propagar Rutina a Futuro</h3>
             <p className="text-xs text-white/50">
               Copia esta rutina exactamente como la configuraste para {selectedAthlete?.name} hacia las siguientes semanas.
@@ -2531,14 +2578,18 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                 <input 
                   type="text"
                   inputMode="decimal"
-                  className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs font-bold text-yellow-400 placeholder:text-yellow-400/25"
+                  className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs font-bold text-yellow-400 placeholder:text-yellow-400/25 outline-none"
                   value={propagateWeightIncDraft}
+                  onFocus={e => e.currentTarget.select()}
                   onChange={e => {
-                    const cleaned = e.target.value.replace(/^0+(?=\d)/, '');
+                    const withDot = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                    const dotIdx = withDot.indexOf('.');
+                    const single = dotIdx === -1 ? withDot : withDot.slice(0, dotIdx + 1) + withDot.slice(dotIdx + 1).replace(/\./g, '');
+                    const cleaned = single.replace(/^0+(?=\d)/, '');
                     setPropagateWeightIncDraft(cleaned);
                     setPropagateWeightInc(parseFloat(cleaned) || 0);
                   }}
-                  placeholder="0"
+                  placeholder="—"
                 />
               </div>
             </div>
@@ -2573,8 +2624,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
 
       {/* MODAL: PERSONALIZAR O CREAR RUTINA PARA ESTE ATLETA */}
       {showCustomModal && selectedAthlete && (
-        <div className="fixed inset-0 z-[1200] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-[#0F0F11] border border-red-500/30 w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] p-6 md:p-8 shadow-2xl space-y-6">
+        <div onClick={() => setShowCustomModal(false)} className="fixed inset-0 z-[1200] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] border border-red-500/30 w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] p-6 md:p-8 shadow-2xl space-y-6">
             <div className="flex justify-between items-start">
               <div>
                 <p className="text-[9px] font-black uppercase tracking-[0.3em] text-red-500">Coach Workspace</p>
@@ -2627,8 +2678,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
 
       {/* MODAL: IMPORTAR ALUMNOS DESDE OTRA APP (XML / CSV / EXCEL / JSON) */}
       {showImportModal && (
-        <div className="fixed inset-0 z-[1300] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-[#0F0F11] border border-cyan-500/30 w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] p-6 md:p-8 shadow-2xl space-y-5">
+        <div onClick={() => setShowImportModal(false)} className="fixed inset-0 z-[1300] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] border border-cyan-500/30 w-full max-w-2xl max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] p-6 md:p-8 shadow-2xl space-y-5">
             <div className="flex justify-between items-start gap-4">
               <div>
                 <p className="text-[9px] font-black uppercase tracking-[0.3em] text-cyan-400">Migración Rápida · 0 Tokens</p>
