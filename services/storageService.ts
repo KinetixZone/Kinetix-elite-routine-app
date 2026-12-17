@@ -88,6 +88,72 @@ const LEGACY_EXERCISE_NAME_MAP: Record<string, string> = {
   'battle rope slams': 'fn-06'
 };
 
+// IDs de YouTube duplicados que estaban asignados erróneamente por defecto en ejercicios secundarios
+const LEGACY_DUPLICATED_VIDEO_IDS: Record<string, string> = {
+  'tri-03': 'GOPjlaRVxcU',
+  'fn-07': 'mw6iqu9K8DY',
+  'fn-08': 'yTDROg8zZsU',
+  'fn-09': 'ROAhRv5x-Ow',
+  'fn-10': 'mw6iqu9K8DY',
+  'fn-11': 'cd2A4tYBLDs',
+  'fn-12': 'ROAhRv5x-Ow',
+  'fn-13': 'lJoKi3-XYuw',
+  'fn-14': 'J9QSqLq4L6U',
+  'fn-15': 'EkK3oVBA__Q',
+  'fn-16': '1ItKDquJcEU',
+  'ch-10': 'g8oG_jaAxvs',
+  'ch-11': 'TNmeGZp9ols',
+  'ch-12': 'QEW6RO0O-ak',
+  'bk-10': 'sOij1orUmbk',
+  'bk-11': 'Ks3yr_wl8WU',
+  'sh-09': 'vwfaFckD1JI',
+  'sh-10': '0ph4dQ4GOI4',
+  'bi-06': 'XynAms-XSqs',
+  'tr-07': 'tU8nos4EoDQ',
+  'qd-11': 'CZrG20G5B1g',
+  'qd-12': 'ODjwvOitOo0',
+  'hm-09': '9z6AYqXkBbY',
+  'gl-07': 'OK-PC9PVQWQ',
+  'iso-04': '3AM7L2k7BEw',
+  'iso-05': 'Hx99A39dEMU',
+  'fn-19': '2DxpsLjRwZI',
+  'fn-20': 'ROAhRv5x-Ow',
+  'fn-21': 'EkK3oVBA__Q',
+  'fn-22': 'Omk6XKk-BZg',
+  'fn-23': '4o8scFhoDdE',
+  'fn-24': 'Omk6XKk-BZg',
+  'fn-25': 'FM7sTCeyOrk',
+  'qd-13': 'HkT-b8oVoF4',
+  'hm-10': '9z6AYqXkBbY',
+  'gl-08': 'OK-PC9PVQWQ',
+  'bk-14': '4o8scFhoDdE',
+  'bk-15': 'sOij1orUmbk',
+  'ch-13': 'g8oG_jaAxvs',
+  'sh-11': 'nO-JNf2b3s8',
+  'bi-07': 'ShWdDYEfgoU',
+  'tri-08': 'JVc1KAB_HLY',
+  'ab-11': 'lJoKi3-XYuw',
+  'ab-12': '3AM7L2k7BEw',
+  'flx-01': 'nO-JNf2b3s8',
+  'flx-02': 'mw6iqu9K8DY',
+  'flx-03': 'J9QSqLq4L6U',
+  'flx-04': 'lJoKi3-XYuw',
+  'flx-05': '3AM7L2k7BEw',
+  'flx-06': 'Hx99A39dEMU',
+  'flx-07': 'yTDROg8zZsU',
+  'flx-08': 'cd2A4tYBLDs',
+  'flx-09': 'g8oG_jaAxvs',
+  'flx-10': 'ShWdDYEfgoU',
+  'hal-03': 'J2YH8S6-Pss',
+  'hal-04': 'J2YH8S6-Pss',
+  'hal-05': 'J2YH8S6-Pss',
+  'hal-06': 'Ms2RPgtPxl0',
+  'hal-07': 'Ms2RPgtPxl0',
+  'hal-08': 'J2YH8S6-Pss',
+  'hal-09': 'J2YH8S6-Pss',
+  'hal-10': 'J2YH8S6-Pss'
+};
+
 export interface AiBlueprint {
     id: string;
     title: string;
@@ -929,6 +995,22 @@ class StorageService {
     }
   }
 
+  private extractYoutubeId(url?: string): string | null {
+    if (!url) return null;
+    const match = url.match(/(?:v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})(?:[?&]|$)/);
+    return match ? match[1] : null;
+  }
+
+  private shouldUpgradeVideoUrl(exerciseId: string, currentUrl?: string, replacementUrl?: string): boolean {
+    if (!replacementUrl || !replacementUrl.trim()) return false;
+    if (!currentUrl || currentUrl.trim() === '') return true;
+    const legacyBadId = LEGACY_DUPLICATED_VIDEO_IDS[exerciseId];
+    if (!legacyBadId) return false;
+    const currentId = this.extractYoutubeId(currentUrl);
+    const replacementId = this.extractYoutubeId(replacementUrl);
+    return !!currentId && currentId === legacyBadId && replacementId !== legacyBadId;
+  }
+
   getExercises(): Exercise[] {
     const deletedSet = new Set(this.getDeletedExerciseIds());
     const data = localStorage.getItem(KEYS.EXERCISE_LIBRARY);
@@ -950,7 +1032,7 @@ class StorageService {
           hasChanges = true;
         } else {
           const curr = existingMap.get(dbEx.id)!;
-          if ((!curr.videoUrl || curr.videoUrl.trim() === '') && dbEx.videoUrl) {
+          if (this.shouldUpgradeVideoUrl(dbEx.id, curr.videoUrl, dbEx.videoUrl)) {
             curr.videoUrl = dbEx.videoUrl;
             hasChanges = true;
           }
@@ -1017,6 +1099,13 @@ class StorageService {
       });
       (packet.exercises as Exercise[]).forEach(e => {
         if (e?.id && !deletedSet.has(e.id)) mergedMap.set(e.id, e);
+      });
+      const dbById = new Map(EXERCISES_DB.map(e => [e.id, e]));
+      mergedMap.forEach((ex, id) => {
+        const dbEx = dbById.get(id);
+        if (dbEx && this.shouldUpgradeVideoUrl(id, ex.videoUrl, dbEx.videoUrl)) {
+          mergedMap.set(id, { ...ex, videoUrl: dbEx.videoUrl });
+        }
       });
       const merged = Array.from(mergedMap.values());
       localStorage.setItem(KEYS.DELETED_EXERCISES, JSON.stringify(mergedDeleted));
@@ -1116,28 +1205,32 @@ class StorageService {
       localTemplates = [];
     }
 
+    const catalog = this.getExercises();
+
     if (athleteId) {
       const serverToday = this.getServerTodayIsoSync();
       const user = this.getUser();
       const validIds = user && user.id === athleteId ? new Set(this.getMatchingUserIds(user)) : new Set([athleteId]);
-      return localTemplates.filter(
-        t =>
-          !!t.assignedTo &&
-          validIds.has(t.assignedTo) &&
-          (!t.scheduledDate || String(t.scheduledDate).slice(0, 10) <= serverToday)
-      );
+      return localTemplates
+        .filter(
+          t =>
+            !!t.assignedTo &&
+            validIds.has(t.assignedTo) &&
+            (!t.scheduledDate || String(t.scheduledDate).slice(0, 10) <= serverToday)
+        )
+        .map(t => this.repairTemplateExerciseRefs(t, catalog).workout);
     }
 
     const deletedIds = new Set(this.getDeletedTemplateIds());
     const cutoff30d = this.getLocalTodayIso(new Date(Date.now() - 30 * 86400000));
     const map = new Map<string, Workout>();
     PRESET_WORKOUT_TEMPLATES.forEach(p => {
-      if (!deletedIds.has(p.id)) map.set(p.id, p);
+      if (!deletedIds.has(p.id)) map.set(p.id, this.repairTemplateExerciseRefs(p, catalog).workout);
     });
     localTemplates.forEach(t => {
       if (isSystemTemplateRow(t.id) || deletedIds.has(t.id)) return;
       const keepInstance = t.isTemplate !== false || !t.scheduledDate || t.scheduledDate >= cutoff30d;
-      if (keepInstance) map.set(t.id, t);
+      if (keepInstance) map.set(t.id, this.repairTemplateExerciseRefs(t, catalog).workout);
     });
     return Array.from(map.values());
   }
@@ -2471,10 +2564,15 @@ class StorageService {
 
       if (block.exerciseId) {
         if (idMap.has(block.exerciseId)) {
+          const matchedEx = idMap.get(block.exerciseId);
           if (block.isUnavailable || /^Ejercicio no disponible/i.test(block.name || '')) {
-            const cleanName = this.stripUnavailableName(block.name) || idMap.get(block.exerciseId)?.name || block.name;
+            const cleanName = this.stripUnavailableName(block.name) || matchedEx?.name || block.name;
             delete nextBlock.isUnavailable;
             nextBlock.name = cleanName;
+            changed = true;
+          }
+          if (this.shouldUpgradeVideoUrl(block.exerciseId, nextBlock.videoUrl, matchedEx?.videoUrl)) {
+            nextBlock.videoUrl = matchedEx!.videoUrl;
             changed = true;
           }
         } else {
@@ -2483,7 +2581,9 @@ class StorageService {
             const matchedEx = idMap.get(resolved);
             nextBlock.exerciseId = resolved;
             nextBlock.name = this.stripUnavailableName(block.name) || matchedEx?.name || block.name;
-            if (!nextBlock.videoUrl && matchedEx?.videoUrl) nextBlock.videoUrl = matchedEx.videoUrl;
+            if (this.shouldUpgradeVideoUrl(resolved, nextBlock.videoUrl, matchedEx?.videoUrl)) {
+              nextBlock.videoUrl = matchedEx!.videoUrl;
+            }
             delete nextBlock.isUnavailable;
             changed = true;
             repairedCount++;
@@ -2501,9 +2601,17 @@ class StorageService {
 
       if (block.pair?.exerciseId) {
         if (idMap.has(block.pair.exerciseId)) {
-          if (/^Ejercicio no disponible/i.test(block.pair.name || '')) {
-            const cleanPairName = this.stripUnavailableName(block.pair.name) || idMap.get(block.pair.exerciseId)?.name || block.pair.name;
-            nextBlock.pair = { ...block.pair, name: cleanPairName };
+          const matchedPair = idMap.get(block.pair.exerciseId);
+          const cleanPairName = /^Ejercicio no disponible/i.test(block.pair.name || '')
+            ? (this.stripUnavailableName(block.pair.name) || matchedPair?.name || block.pair.name)
+            : block.pair.name;
+          const upgradePairVideo = this.shouldUpgradeVideoUrl(block.pair.exerciseId, block.pair.videoUrl, matchedPair?.videoUrl);
+          if (cleanPairName !== block.pair.name || upgradePairVideo) {
+            nextBlock.pair = {
+              ...block.pair,
+              name: cleanPairName,
+              ...(upgradePairVideo ? { videoUrl: matchedPair!.videoUrl } : {})
+            };
             changed = true;
           }
         } else {
@@ -2514,7 +2622,9 @@ class StorageService {
               ...block.pair,
               exerciseId: resolvedPair,
               name: this.stripUnavailableName(block.pair.name) || matchedPair?.name || block.pair.name,
-              videoUrl: block.pair.videoUrl || matchedPair?.videoUrl
+              videoUrl: this.shouldUpgradeVideoUrl(resolvedPair, block.pair.videoUrl, matchedPair?.videoUrl)
+                ? matchedPair?.videoUrl
+                : block.pair.videoUrl
             };
             changed = true;
             repairedCount++;
@@ -2534,9 +2644,18 @@ class StorageService {
         const nextChain = block.supersetChain.map(item => {
           if (!item?.exerciseId) return item;
           if (idMap.has(item.exerciseId)) {
-            if (/^Ejercicio no disponible/i.test(item.name || '')) {
+            const matchedItem = idMap.get(item.exerciseId);
+            const cleanItemName = /^Ejercicio no disponible/i.test(item.name || '')
+              ? (this.stripUnavailableName(item.name) || matchedItem?.name || item.name)
+              : item.name;
+            const upgradeItemVideo = this.shouldUpgradeVideoUrl(item.exerciseId, item.videoUrl, matchedItem?.videoUrl);
+            if (cleanItemName !== item.name || upgradeItemVideo) {
               chainChanged = true;
-              return { ...item, name: this.stripUnavailableName(item.name) || idMap.get(item.exerciseId)?.name || item.name };
+              return {
+                ...item,
+                name: cleanItemName,
+                ...(upgradeItemVideo ? { videoUrl: matchedItem!.videoUrl } : {})
+              };
             }
             return item;
           }
@@ -2549,7 +2668,9 @@ class StorageService {
               ...item,
               exerciseId: resolvedItem,
               name: this.stripUnavailableName(item.name) || matchedItem?.name || item.name,
-              videoUrl: item.videoUrl || matchedItem?.videoUrl
+              videoUrl: this.shouldUpgradeVideoUrl(resolvedItem, item.videoUrl, matchedItem?.videoUrl)
+                ? matchedItem?.videoUrl
+                : item.videoUrl
             };
           } else if (options?.markUnresolved) {
             const unavailItem = this.formatUnavailableName(item.name, item.exerciseId);

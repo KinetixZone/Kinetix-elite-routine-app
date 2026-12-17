@@ -374,7 +374,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'tri-03', 
     name: 'Fondos de Tríceps (Dips)', 
     muscleGroup: 'Tríceps', 
-    videoUrl: 'https://youtube.com/shorts/GOPjlaRVxcU?si=ew1gaKPRpvLgFvgE', 
+    videoUrl: 'https://www.youtube.com/watch?v=y4gHJ8OjxTg', 
     technique: 'Torso erguido perpendicular al suelo, codos cerrados apuntando hacia atrás en el descenso.', 
     commonErrors: ['Inclinar el torso al frente (transfiere la carga al pecho)', 'Abrir los codos'] 
   },
@@ -750,7 +750,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-07',
     name: 'Box Jumps (Saltos al Cajón Pliométrico)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/mw6iqu9K8DY?si=K_Xu-3xVsB0seUBL',
+    videoUrl: 'https://www.youtube.com/watch?v=Tyni8wPbpWs',
     technique: 'Carga explosiva con flexión de cadera y balanceo de brazos. Aterrizar suave en sentadilla parcial y extender cadera arriba.',
     commonErrors: ['Aterrizaje rígido sobre los talones', 'No extender completamente la cadera arriba del cajón']
   },
@@ -758,7 +758,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-08',
     name: 'Wall Balls (Lanzamiento Balón a Diana)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/yTDROg8zZsU?si=rcvKpx7tNuH2LrjC',
+    videoUrl: 'https://www.youtube.com/watch?v=fpUD0mcFp_0',
     technique: 'Sentadilla frontal profunda con balón medicinal en el pecho. Extensión explosiva y lanzamiento fluido hacia la marca.',
     commonErrors: ['No romper el paralelo en la sentadilla', 'Dejar caer el balón sobre el pecho sin amortiguar']
   },
@@ -766,7 +766,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-09',
     name: 'Slam Ball (Azote de Balón al Piso)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/ROAhRv5x-Ow?si=B-2TCElUrZMsRMaN',
+    videoUrl: 'https://www.youtube.com/watch?v=6TB6cyetp7g',
     technique: 'Elevar balón sobre la cabeza con triple extensión completa. Azotar con fuerza hacia el suelo contrayendo el core agresivamente.',
     commonErrors: ['Doblar la columna lumbar sin flexionar caderas y rodillas', 'Mirar al frente en lugar de acompañar el balón']
   },
@@ -774,7 +774,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-10',
     name: 'Sled Push / Empuje de Trineo (Prowler)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/mw6iqu9K8DY?si=K_Xu-3xVsB0seUBL',
+    videoUrl: 'https://www.youtube.com/watch?v=Gr5jIAUf7nA',
     technique: 'Brazos bloqueados o codos semiflexionados con torso a 45°. Pasos largos y potentes empujando desde el metatarso.',
     commonErrors: ['Flexionar excesivamente la zona lumbar', 'Dar pasos cortos sin tracción suficiente']
   },
@@ -782,7 +782,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-11',
     name: 'Farmer\'s Walk (Paseo del Granjero)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/cd2A4tYBLDs?si=cwQE2keI09kA79ls',
+    videoUrl: 'https://www.youtube.com/watch?v=E94UNm8fD-4',
     technique: 'Mancuernas o trap bar pesadas a los lados. Escápulas retraídas, pecho alto y pasos cortos y estables.',
     commonErrors: ['Dejar que los hombros caigan hacia adelante', 'Bambolear el torso de lado a lado']
   },
@@ -790,7 +790,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-12',
     name: 'Kettlebell Clean & Press',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/ROAhRv5x-Ow?si=B-2TCElUrZMsRMaN',
+    videoUrl: 'https://www.youtube.com/watch?v=sAtZ4yAsQnI',
     technique: 'Cargada desde el swing a posición de rack, seguida de press estricto o push press con bloqueo vertical.',
     commonErrors: ['Golpear el antebrazo con la pesa rusa en la transición', 'Arquear la columna en el bloqueo overhead']
   },
@@ -798,7 +798,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-13',
     name: 'Turkish Get-Up (Levantamiento Turco)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/lJoKi3-XYuw?si=IOLEJ4DGqawF40Xj',
+    videoUrl: 'https://www.youtube.com/watch?v=lpltjWHd0ek',
     technique: 'Movimiento en 7 etapas manteniendo la mirada fija en la kettlebell con hombro activo y codo 100% bloqueado.',
     commonErrors: ['Doblar el codo del brazo que sostiene la carga', 'Apurar las fases de transición perdiendo estabilidad articular']
   },
@@ -806,7 +806,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-14',
     name: 'Bear Crawl (Paso del Oso Cuadrupedia)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/J9QSqLq4L6U?si=_g5ziS-Mc0CXFfzJ',
+    videoUrl: 'https://www.youtube.com/watch?v=8ZKAaoZ_jZo',
     technique: 'Cuadrupedia con rodillas a 2 cm del suelo. Mano y pie contralateral avanzan en sincronía manteniendo pelvis neutra.',
     commonErrors: ['Subir los glúteos en triángulo', 'Rotar la pelvis bruscamente en cada zancada']
   },
@@ -814,7 +814,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-15',
     name: 'Man Makers (Complejo Funcional Pesas)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/EkK3oVBA__Q?si=_aaScPjJPih7Dp4c',
+    videoUrl: 'https://www.youtube.com/watch?v=2-6EPLtSLwU',
     technique: 'Plancha con mancuernas + flexión + remo con mancuerna derecha + flexión + remo izquierdo + salto a squat + thruster.',
     commonErrors: ['Pesar demasiado y perder la alineación de la columna en los remos', 'Descoordinación en la sentadilla']
   },
@@ -822,7 +822,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-16',
     name: 'Australian Pull-Ups (Remos Invertidos en TRX / Barra)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/1ItKDquJcEU?si=v-8VY9EwNPZHF_6V',
+    videoUrl: 'https://www.youtube.com/watch?v=z111FAZG_bo',
     technique: 'Cuerpo en plancha rígida. Tirar del pecho hacia las empuñaduras retrayendo escápulas al final del recorrido.',
     commonErrors: ['Quebrar la cadera hacia abajo', 'Tirar solo con bíceps sin juntar escápulas']
   },
@@ -834,7 +834,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'ch-10',
     name: 'Press Plano con Mancuernas (DB Bench Press)',
     muscleGroup: 'Pecho',
-    videoUrl: 'https://youtu.be/g8oG_jaAxvs?si=ymgMP-_XlUqbZ3TH',
+    videoUrl: 'https://www.youtube.com/watch?v=5Y3VZsLb1Ys',
     technique: 'Mayor rango de estiramiento y trayectoria convergente natural para menor estrés glenohumeral.',
     commonErrors: ['Chocar las mancuernas bruscamente arriba', 'Bajar los codos alineados a 90° con los hombros']
   },
@@ -842,7 +842,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'ch-11',
     name: 'Press Inclinado con Mancuernas',
     muscleGroup: 'Pecho',
-    videoUrl: 'https://youtube.com/shorts/TNmeGZp9ols?si=k1mafvxCM_8ff2K3',
+    videoUrl: 'https://www.youtube.com/watch?v=IP4oeKh1Sd4',
     technique: 'Inclinación de 30°. Conducir desde los codos manteniendo muñecas alineadas sobre los antebrazos.',
     commonErrors: ['Exceso de inclinación del banco', 'Perder la retracción escapular']
   },
@@ -850,7 +850,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'ch-12',
     name: 'Cruce en Poleas Bajas (Low-to-High Cable Fly)',
     muscleGroup: 'Pecho',
-    videoUrl: 'https://youtube.com/shorts/QEW6RO0O-ak?si=TscKmpKwbfMD6qVk',
+    videoUrl: 'https://www.youtube.com/watch?v=eQ_NBB6OBH4',
     technique: 'Poleas a la altura de los tobillos. Tirar en diagonal ascendente hacia el nivel de la barbilla con codos fijos.',
     commonErrors: ['Flexionar los codos simulando curl de bíceps', 'Usar balanceo del tronco']
   },
@@ -858,7 +858,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'bk-10',
     name: 'Remo con Mancuerna Apoyo en Pecho (Chest-Supported)',
     muscleGroup: 'Espalda',
-    videoUrl: 'https://youtu.be/sOij1orUmbk?si=a1sXZqJvoPqK-FhG',
+    videoUrl: 'https://www.youtube.com/watch?v=ro2vfHfD0DQ',
     technique: 'Banco a 30°-45°. Cero carga axial sobre la columna lumbar. Máximo foco en romboides, trapecio medio y dorsal.',
     commonErrors: ['Levantar el pecho del banco para ganar inercia', 'Tirar con el cuello']
   },
@@ -866,7 +866,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'bk-11',
     name: 'Jalón al Pecho Agarre Neutro (V-Bar Pulldown)',
     muscleGroup: 'Espalda',
-    videoUrl: 'https://youtube.com/shorts/Ks3yr_wl8WU?si=eilaLUFNwpvUh5w7',
+    videoUrl: 'https://www.youtube.com/watch?v=KgZqDuNx7rI',
     technique: 'Agarre en V o estrecho. Conducir los codos pegados al cuerpo hacia las costillas para máximo reclutamiento del dorsal.',
     commonErrors: ['Inclinarse hacia atrás más de 30° convirtiéndolo en un remo', 'Despegar los muslos del cojín']
   },
@@ -890,7 +890,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'sh-09',
     name: 'Elevaciones Laterales en Polea (Cable Lateral Raise)',
     muscleGroup: 'Hombro',
-    videoUrl: 'https://youtube.com/shorts/vwfaFckD1JI?si=JP_WjrUF4SVQbZts',
+    videoUrl: 'https://www.youtube.com/watch?v=qitQHqNZbeM',
     technique: 'Cable pasando por detrás o delante a la altura de la rodilla. Tensión constante en el deltoides lateral desde el grado 0.',
     commonErrors: ['Elevar el trapecio encogiéndose de hombros', 'Exceso de peso que obliga a flexionar el torso']
   },
@@ -898,7 +898,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'sh-10',
     name: 'Press de Hombro Sentado con Mancuernas',
     muscleGroup: 'Hombro',
-    videoUrl: 'https://youtube.com/shorts/0ph4dQ4GOI4?si=aAqdYrWYNuY4T0Sr',
+    videoUrl: 'https://www.youtube.com/watch?v=WKEl69bIGus',
     technique: 'Banco a 75°-80°. Empujar en el plano escapular (codos 30° hacia adelante del torso). Bloqueo controlado arriba.',
     commonErrors: ['Despegar la espalda baja del respaldo', 'Abrir los codos completamente en línea recta con los hombros']
   },
@@ -906,7 +906,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'bi-06',
     name: 'Curl en Banco Inclinado con Mancuernas (Cabeza Larga)',
     muscleGroup: 'Bíceps',
-    videoUrl: 'https://youtube.com/shorts/XynAms-XSqs?si=NTFvHMnnMENckYeY',
+    videoUrl: 'https://www.youtube.com/watch?v=zPcB2ioexTk',
     technique: 'Banco a 60°. Los brazos cuelgan perpendicularmente al suelo. Mayor estiramiento en la cabeza larga del bíceps.',
     commonErrors: ['Adelantar los hombros en la contracción', 'Balancear las mancuernas al inicio de la fase concéntrica']
   },
@@ -914,7 +914,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'tr-07',
     name: 'Press Francés con Mancuernas en Banco Plano',
     muscleGroup: 'Tríceps',
-    videoUrl: 'https://youtube.com/shorts/tU8nos4EoDQ?si=nBEx7Rwaf-RKBame',
+    videoUrl: 'https://www.youtube.com/watch?v=N5ImCU0mcpo',
     technique: 'Brazos inclinados a 80° hacia atrás para mantener tensión constante en la cabeza larga del tríceps.',
     commonErrors: ['Abrir los codos hacia afuera', 'Mover los hombros hacia adelante y atrás']
   },
@@ -922,7 +922,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'qd-11',
     name: 'Prensa Inclinada Unilateral (A Una Pierna)',
     muscleGroup: 'Piernas',
-    videoUrl: 'https://youtube.com/shorts/CZrG20G5B1g?si=jalpioPkL_AtWHso',
+    videoUrl: 'https://www.youtube.com/watch?v=x4vaHXRfKrg',
     technique: 'Pie centrado en la plataforma. Permite corregir asimetrías de fuerza entre cuádriceps izquierdo y derecho.',
     commonErrors: ['Despegar la cadera del lado activo', 'Bloquear la rodilla violentamente']
   },
@@ -930,7 +930,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'qd-12',
     name: 'Sentadilla Búlgara con Mancuernas y Déficit',
     muscleGroup: 'Piernas',
-    videoUrl: 'https://youtube.com/shorts/ODjwvOitOo0?si=PujSjXsS4VN2WC3m',
+    videoUrl: 'https://www.youtube.com/watch?v=cyXeMojvQ9s',
     technique: 'Pie trasero apoyado en banco. Pie delantero sobre disco para mayor profundidad y elongación de cuádriceps y glúteo.',
     commonErrors: ['Apoyar peso excesivo en la pierna trasera', 'Colapso de rodilla hacia adentro (valgo)']
   },
@@ -938,7 +938,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hm-09',
     name: 'Hiperextensiones a 45° Enfoque Isquio/Glúteo',
     muscleGroup: 'Piernas',
-    videoUrl: 'https://youtube.com/shorts/9z6AYqXkBbY?si=iZgw0BHjmIKFMxIu',
+    videoUrl: 'https://www.youtube.com/watch?v=OMb1VFQK9Tk',
     technique: 'Almohadilla justo debajo del pliegue de la cadera. Espalda redondeada intencionalmente para aislar glúteos e isquios.',
     commonErrors: ['Hiperextender la zona lumbar en la parte superior', 'Pies mal orientados']
   },
@@ -946,7 +946,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'gl-07',
     name: 'Hip Thrust Unilateral con Mancuerna / Banda',
     muscleGroup: 'Glúteo',
-    videoUrl: 'https://youtube.com/shorts/OK-PC9PVQWQ?si=BVAi8noSR3MdYhLS',
+    videoUrl: 'https://www.youtube.com/watch?v=DdXdKrpPtTo',
     technique: 'Escápulas apoyadas en banco. Empujar a través del talón de la pierna de apoyo manteniendo pelvis nivelada.',
     commonErrors: ['Rotar la cadera hacia el lado de la pierna libre', 'No alcanzar la extensión horizontal completa']
   },
@@ -954,7 +954,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'iso-04',
     name: 'Copenhagen Plank (Plancha Copenhague Aductores)',
     muscleGroup: 'Abdomen',
-    videoUrl: 'https://youtube.com/shorts/3AM7L2k7BEw?si=vEbQE6-xEuzwHEdQ',
+    videoUrl: 'https://www.youtube.com/watch?v=YRRnnZsRs9U',
     technique: 'Plancha lateral con la pierna superior apoyada en banco y la inferior suspendida o en el suelo. Gran carga en aductores.',
     commonErrors: ['Dejar caer la pelvis hacia abajo', 'Rotar el torso hacia el piso']
   },
@@ -962,7 +962,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'iso-05',
     name: 'Puente de Glúteo Isométrico Unilateral',
     muscleGroup: 'Glúteo',
-    videoUrl: 'https://youtube.com/shorts/Hx99A39dEMU?si=WHb1RoGc5h9oRGW5',
+    videoUrl: 'https://www.youtube.com/watch?v=vyxetZZazBE',
     technique: 'Tumbado en el suelo, una pierna elevada a 90°. Sostener la contracción máxima arriba empujando con el talón activo.',
     commonErrors: ['Arquear la zona lumbar para compensar falta de extensión de cadera']
   },
@@ -974,7 +974,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-19',
     name: 'Sled Pull (Jalón de Trineo con Cuerda)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/2DxpsLjRwZI?si=362yY_Vy2tN5TsIz',
+    videoUrl: 'https://www.youtube.com/watch?v=VLIO81GVPpc',
     technique: 'Base atlética baja con rodillas flexionadas. Tirar mano sobre mano llevando codos atrás con dorsal y core firmes.',
     commonErrors: ['Tirar inclinado hacia adelante redondeando la espalda', 'Perder la estabilidad de pies']
   },
@@ -982,7 +982,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-20',
     name: 'Sandbag Clean & Carry (Saco Búlgaro / Arena)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/ROAhRv5x-Ow?si=B-2TCElUrZMsRMaN',
+    videoUrl: 'https://www.youtube.com/watch?v=3oaJnm-jM2o',
     technique: 'Pegar el saco al centro de gravedad, extender cadera explosivamente y recibir abrazado al pecho antes de caminar.',
     commonErrors: ['Separar el saco del torso cargando la lumbar', 'No bloquear glúteos en el clean']
   },
@@ -990,7 +990,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-21',
     name: 'Devils Press con Mancuernas',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/EkK3oVBA__Q?si=_aaScPjJPih7Dp4c',
+    videoUrl: 'https://www.youtube.com/watch?v=jKvasXvO6A0',
     technique: 'Burpee con manos sobre mancuernas seguido de swing entre piernas y snatch simultáneo por encima de la cabeza.',
     commonErrors: ['Curvar la espalda baja al despegar las mancuernas', 'Flexionar codos antes de extender la cadera']
   },
@@ -998,7 +998,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-22',
     name: 'Salto con Cuerda (Jump Rope / Double Unders)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtu.be/Omk6XKk-BZg?si=PsqRWdeJqSp9Hti0',
+    videoUrl: 'https://www.youtube.com/watch?v=CxVV9erxGOA',
     technique: 'Codos cerca de las costillas, rotación exclusivamente desde las muñecas. Saltos elásticos sobre metatarsos.',
     commonErrors: ['Abrir demasiado los brazos', 'Encoger rodillas hacia el pecho en cada salto']
   },
@@ -1006,7 +1006,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-23',
     name: 'Remo en Ergómetro (Concept2 Row)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/4o8scFhoDdE?si=BBoPiM9wKL8nvP1C',
+    videoUrl: 'https://www.youtube.com/watch?v=4zWu1yuJ0_g',
     technique: 'Secuencia 60% piernas, 20% cadera y 20% brazos en el tirón; orden inverso en el retorno.',
     commonErrors: ['Doblar rodillas antes de pasar las manos en el regreso', 'Tirar primero con los brazos']
   },
@@ -1014,7 +1014,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-24',
     name: 'Air Bike / Assault Bike Sprints',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtu.be/Omk6XKk-BZg?si=PsqRWdeJqSp9Hti0',
+    videoUrl: 'https://www.youtube.com/watch?v=PHReR7tC_tw',
     technique: 'Asiento a la altura de la cresta ilíaca. Coordinar empuje/jalón de brazos con cadencia constante de piernas.',
     commonErrors: ['Balancear el torso de lado a lado', 'Asiento demasiado bajo']
   },
@@ -1022,7 +1022,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'fn-25',
     name: 'Wall Ball Rotational Toss (Lanzamiento Rotacional)',
     muscleGroup: 'Funcional',
-    videoUrl: 'https://youtube.com/shorts/FM7sTCeyOrk?si=MIiQ7kAf2xpe0Asv',
+    videoUrl: 'https://www.youtube.com/watch?v=2IBj2r0wd0Y',
     technique: 'Pivotar el pie trasero y transferir fuerza desde la cadera hacia el balón contra la pared o compañero.',
     commonErrors: ['Lanzar solo con los brazos sin rotación pélvica']
   },
@@ -1030,7 +1030,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'qd-13',
     name: 'Aductores en Máquina',
     muscleGroup: 'Piernas',
-    videoUrl: 'https://youtube.com/shorts/HkT-b8oVoF4?si=5VZOnSnAqBpLa2m_',
+    videoUrl: 'https://www.youtube.com/watch?v=ePxAYO3l96A',
     technique: 'Espalda apoyada en el respaldo. Cerrar piernas con control sintiendo aductores y pausa de 1s al centro.',
     commonErrors: ['Rebotar al abrir en la fase excéntrica']
   },
@@ -1038,7 +1038,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hm-10',
     name: 'Good Morning con Barra (Buenos Días)',
     muscleGroup: 'Piernas',
-    videoUrl: 'https://youtube.com/shorts/9z6AYqXkBbY?si=iZgw0BHjmIKFMxIu',
+    videoUrl: 'https://www.youtube.com/watch?v=ivfRflssBW0',
     technique: 'Barra sobre trapecios, rodillas semiflexionadas (~15°). Bisagra de cadera atrás manteniendo columna neutra.',
     commonErrors: ['Redondear la espalda lumbar', 'Usar peso excesivo sin dominio técnico']
   },
@@ -1046,7 +1046,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'gl-08',
     name: 'Puente de Glúteo en Piso (Glute Bridge)',
     muscleGroup: 'Glúteo',
-    videoUrl: 'https://youtube.com/shorts/OK-PC9PVQWQ?si=BVAi8noSR3MdYhLS',
+    videoUrl: 'https://www.youtube.com/watch?v=OUgsJ8-Vi0E',
     technique: 'Espalda alta en colchoneta, talones cerca de glúteos. Elevar pelvis con retroversión sin arquear lumbares.',
     commonErrors: ['Empujar con las puntas de los pies', 'Hiperextender espalda baja']
   },
@@ -1054,7 +1054,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'bk-14',
     name: 'Remo Unilateral en Polea Baja',
     muscleGroup: 'Espalda',
-    videoUrl: 'https://youtube.com/shorts/4o8scFhoDdE?si=BBoPiM9wKL8nvP1C',
+    videoUrl: 'https://www.youtube.com/watch?v=PTj21kN-8LM',
     technique: 'Estabilidad del tronco sin rotar hombros. Llevar el maneral hacia la cadera deprimiendo la escápula.',
     commonErrors: ['Girar todo el torso para completar el tirón']
   },
@@ -1062,7 +1062,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'bk-15',
     name: 'Encogimientos de Trapecio (Shrugs)',
     muscleGroup: 'Espalda',
-    videoUrl: 'https://youtube.com/shorts/sOij1orUmbk?si=a1sXZqJvoPqK-FhG',
+    videoUrl: 'https://www.youtube.com/watch?v=xiLT85G_GuU',
     technique: 'Brazos estirados. Elevar hombros verticalmente hacia las orejas con pausa de 1 segundo arriba, sin girar.',
     commonErrors: ['Hacer círculos con los hombros', 'Flexionar los codos']
   },
@@ -1070,7 +1070,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'ch-13',
     name: 'Press Declinado con Barra / Mancuernas',
     muscleGroup: 'Pecho',
-    videoUrl: 'https://youtu.be/g8oG_jaAxvs?si=ymgMP-_XlUqbZ3TH',
+    videoUrl: 'https://www.youtube.com/watch?v=LfyQBUKR8SE',
     technique: 'Banco declinado -15°. Descender la carga hacia la línea inferior del pectoral con escápulas retraídas.',
     commonErrors: ['Abrir codos a 90°', 'Perder control en el descenso']
   },
@@ -1078,7 +1078,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'sh-11',
     name: 'Reverse Pec Deck (Posterior en Máquina)',
     muscleGroup: 'Hombro',
-    videoUrl: 'https://youtube.com/shorts/nO-JNf2b3s8?si=5odeLGpzfeY4dkL_',
+    videoUrl: 'https://www.youtube.com/watch?v=6cHY60y7QRU',
     technique: 'Pecho apoyado en respaldo, codos ligeramente flexionados. Abrir en arco amplio aislando deltoides posterior.',
     commonErrors: ['Encoger trapecios', 'Juntar en exceso escápulas con impulso']
   },
@@ -1086,7 +1086,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'bi-07',
     name: 'Curl Concentrado con Mancuerna',
     muscleGroup: 'Bíceps',
-    videoUrl: 'https://youtube.com/shorts/ShWdDYEfgoU?si=zrJCabe0t_WU9HP9',
+    videoUrl: 'https://www.youtube.com/watch?v=cT0R8VuVjH8',
     technique: 'Tríceps apoyado firmemente en la cara interna del muslo. Subir con supinación completa sin mover el hombro.',
     commonErrors: ['Impulsar con el hombro o el muslo']
   },
@@ -1094,7 +1094,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'tri-08',
     name: 'Patada de Tríceps en Polea / Mancuerna (Kickback)',
     muscleGroup: 'Tríceps',
-    videoUrl: 'https://youtube.com/shorts/JVc1KAB_HLY?si=8sVXyezDRUtnjVDX',
+    videoUrl: 'https://www.youtube.com/watch?v=Rmi70NbBv24',
     technique: 'Codo fijo paralelo al torso. Extender completamente el antebrazo atrás manteniendo el hombro inmóvil.',
     commonErrors: ['Balancear el codo hacia abajo en cada repetición']
   },
@@ -1102,7 +1102,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'ab-11',
     name: 'Dead Bug (Bicho Muerto Core)',
     muscleGroup: 'Abdomen',
-    videoUrl: 'https://youtube.com/shorts/lJoKi3-XYuw?si=IOLEJ4DGqawF40Xj',
+    videoUrl: 'https://www.youtube.com/watch?v=-gRN_JyVTLY',
     technique: 'Zona lumbar pegada al piso. Extender brazo y pierna contrarios exhalando lento sin despegar la espalda.',
     commonErrors: ['Arquear la espalda baja cuando baja la pierna']
   },
@@ -1110,7 +1110,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'ab-12',
     name: 'Plancha Lateral (Side Plank)',
     muscleGroup: 'Abdomen',
-    videoUrl: 'https://youtube.com/shorts/3AM7L2k7BEw?si=vEbQE6-xEuzwHEdQ',
+    videoUrl: 'https://www.youtube.com/watch?v=iNbH7_edNI8',
     technique: 'Codo alineado bajo el hombro, cadera elevada en línea recta de cabeza a tobillos activando oblicuos.',
     commonErrors: ['Dejar caer la cadera o rotar el pecho hacia el suelo']
   },
@@ -1122,7 +1122,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-01',
     name: 'Movilidad de Cadera 90/90',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/nO-JNf2b3s8?si=5odeLGpzfeY4dkL_',
+    videoUrl: 'https://www.youtube.com/watch?v=VYvMMw8z3rE',
     technique: 'Sentado con ambas rodillas a 90°. Rotar caderas suavemente de un lado a otro manteniendo el pecho alto.',
     commonErrors: ['Redondear la espalda para compensar falta de rotación de cadera']
   },
@@ -1130,7 +1130,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-02',
     name: 'World\'s Greatest Stretch (Movilidad Global)',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/mw6iqu9K8DY?si=K_Xu-3xVsB0seUBL',
+    videoUrl: 'https://www.youtube.com/watch?v=13vBxAHTCmQ',
     technique: 'Zancada profunda, codo interno baja hacia el empeine y rota el torso abriendo el brazo hacia el techo.',
     commonErrors: ['Doblar la rodilla trasera o apurar la rotación torácica']
   },
@@ -1138,7 +1138,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-03',
     name: 'Dislocaciones de Hombro con Banda / Palo',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/J9QSqLq4L6U?si=_g5ziS-Mc0CXFfzJ',
+    videoUrl: 'https://www.youtube.com/watch?v=g2W4bVaRCBc',
     technique: 'Agarre ancho con codos bloqueados. Llevar la banda por encima de la cabeza hasta la espalda baja lento.',
     commonErrors: ['Doblar los codos o arquear la zona lumbar al pasar arriba']
   },
@@ -1146,7 +1146,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-04',
     name: 'Gato-Camello Torácico (Cat-Cow)',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/lJoKi3-XYuw?si=IOLEJ4DGqawF40Xj',
+    videoUrl: 'https://www.youtube.com/watch?v=dRXO0agekxA',
     technique: 'En cuadrupedia, alternar flexión y extensión vertebral vértebra por vértebra exhalando al redondear.',
     commonErrors: ['Mover solo el cuello o la pelvis de golpe sin controlar la dorsal']
   },
@@ -1154,7 +1154,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-05',
     name: 'Rotaciones Torácicas en Suelo (Open Books)',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/3AM7L2k7BEw?si=vEbQE6-xEuzwHEdQ',
+    videoUrl: 'https://www.youtube.com/watch?v=peeW19ofFUg',
     technique: 'Recostado de lado con rodilla superior sobre rodillo o suelo; abrir brazo contrario llevando el hombro atrás.',
     commonErrors: ['Despegar la rodilla del apoyo perdiendo el bloqueo pélvico']
   },
@@ -1162,7 +1162,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-06',
     name: 'Dorsiflexión de Tobillo en Zancada (Ankle Mobility)',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/Hx99A39dEMU?si=WHb1RoGc5h9oRGW5',
+    videoUrl: 'https://www.youtube.com/watch?v=DjopoGFiO8s',
     technique: 'Empujar la rodilla hacia adelante sobre la punta del pie sin despegar el talón del piso, pausa de 2 segundos.',
     commonErrors: ['Levantar el talón o colapsar el arco del pie hacia adentro']
   },
@@ -1170,7 +1170,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-07',
     name: 'Estiramiento de Flexor de Cadera y Psoas',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/yTDROg8zZsU?si=rcvKpx7tNuH2LrjC',
+    videoUrl: 'https://www.youtube.com/watch?v=1KBNyAVARzc',
     technique: 'Media rodilla al suelo, retroversión pélvica apretando glúteo y desplazamiento suave hacia adelante sin arquear lumbar.',
     commonErrors: ['Hiperextender la espalda baja en lugar de activar el glúteo']
   },
@@ -1178,7 +1178,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-08',
     name: 'Estiramiento Activo de Isquiotibiales (Banda / Piso)',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/cd2A4tYBLDs?si=cwQE2keI09kA79ls',
+    videoUrl: 'https://www.youtube.com/watch?v=nwnEYjLyU0A',
     technique: 'Boca arriba con pierna contraria estirada. Elevar pierna extendida con banda sin despegar sacro del piso.',
     commonErrors: ['Flexionar la rodilla o levantar la cadera opuesta']
   },
@@ -1186,7 +1186,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-09',
     name: 'Apertura de Pectoral y Hombro en Pared',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/g8oG_jaAxvs?si=ymgMP-_XlUqbZ3TH',
+    videoUrl: 'https://www.youtube.com/watch?v=q33Y9nun768',
     technique: 'Antebrazo apoyado en marco o pared a 90°, rotar suavemente el torso en sentido opuesto respirando profundo.',
     commonErrors: ['Adelantar el hombro generando pinzamiento anterior']
   },
@@ -1194,7 +1194,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'flx-10',
     name: 'Deslizamientos Escapulares en Pared (Wall Slides)',
     muscleGroup: 'Movilidad & Flexibilidad',
-    videoUrl: 'https://youtube.com/shorts/ShWdDYEfgoU?si=zrJCabe0t_WU9HP9',
+    videoUrl: 'https://www.youtube.com/watch?v=tWDGEyMWv10',
     technique: 'Espalda baja, dorsales y antebrazos pegados a la pared. Deslizar brazos arriba en forma de Y controlando costillas.',
     commonErrors: ['Despegar la zona lumbar o encoger trapecios hacia las orejas']
   },
@@ -1206,7 +1206,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-03',
     name: 'Power Clean (Cargada de Potencia)',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    videoUrl: 'https://www.youtube.com/watch?v=YG8M_-11C2A',
     technique: 'Barra pegada a las tibias. Triple extensión explosiva de cadera, rodillas y tobillos para recibir en rack con media sentadilla.',
     commonErrors: ['Tirar temprano con los brazos antes de extender la cadera', 'Recibir con codos caídos']
   },
@@ -1214,7 +1214,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-04',
     name: 'Power Clean & Press (Cargada y Press)',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    videoUrl: 'https://www.youtube.com/watch?v=KCe8l86-alA',
     technique: 'Power Clean explosivo hasta hombros, estabilizar abdomen/glúteos y presionar la barra verticalmente sobre la cabeza.',
     commonErrors: ['Rebotar con la zona lumbar al empujar arriba', 'Separar la barra del cuerpo en el tirón']
   },
@@ -1222,7 +1222,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-05',
     name: 'Hang Power Clean (Cargada Colgante de Potencia)',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    videoUrl: 'https://www.youtube.com/watch?v=efHjodEVf9w',
     technique: 'Iniciar por encima de rodillas con espalda neutra, acelerar explosivamente desde cadera y recibir con codos altos.',
     commonErrors: ['Redondear espalda en posición colgante', 'Perder tensión en escápulas']
   },
@@ -1230,7 +1230,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-06',
     name: 'Power Snatch (Arrancada de Potencia)',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/Ms2RPgtPxl0',
+    videoUrl: 'https://www.youtube.com/watch?v=tuOiNeTvLJs',
     technique: 'Agarre ancho, tirón vertical pegado al cuerpo y recepción rápida arriba con codos bloqueados en media sentadilla.',
     commonErrors: ['Sacar la barra hacia adelante en péndulo', 'Recibir con brazos semiflexionados']
   },
@@ -1238,7 +1238,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-07',
     name: 'Hang Power Snatch (Arrancada Colgante)',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/Ms2RPgtPxl0',
+    videoUrl: 'https://www.youtube.com/watch?v=ydHHsju1-Nc',
     technique: 'Desde medio muslo, bisagra de cadera tensa seguida de extensión explosiva y bloqueo firme sobre cabeza.',
     commonErrors: ['Saltar hacia adelante persiguiendo la barra']
   },
@@ -1246,7 +1246,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-08',
     name: 'Push Press con Barra',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    videoUrl: 'https://www.youtube.com/watch?v=a8HQo8z20Uo',
     technique: 'Dip vertical corto (rodillas hacia adelante sin inclinar torso) seguido de empuje explosivo con piernas y bloqueo arriba.',
     commonErrors: ['Inclinar el pecho al frente en el dip', 'Pausar abajo perdiendo el impulso elástico']
   },
@@ -1254,7 +1254,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-09',
     name: 'Push Jerk / Split Jerk',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    videoUrl: 'https://www.youtube.com/watch?v=Om7vLD6x8W0',
     technique: 'Impulso con piernas y meterse rápido debajo de la barra con brazos bloqueados (recepción en cuarto de sentadilla o tijera).',
     commonErrors: ['Empujar solo con hombros sin usar el segundo dip']
   },
@@ -1262,7 +1262,7 @@ export const EXERCISES_DB: Exercise[] = [
     id: 'hal-10',
     name: 'Clean Pull (Tirón de Cargada)',
     muscleGroup: 'Halterofilia',
-    videoUrl: 'https://www.youtube.com/embed/J2YH8S6-Pss',
+    videoUrl: 'https://www.youtube.com/watch?v=xx8WkFrST2Y',
     technique: 'Mismo patrón que el Power Clean con triple extensión potente y encogimiento de trapecios sin fase de recepción.',
     commonErrors: ['Doblar los codos antes de completar la extensión de cadera']
   }
