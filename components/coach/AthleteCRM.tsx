@@ -957,7 +957,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
     if (!selectedAthlete) return;
     const uname = selectedAthlete.username || generateUsernameFromName(selectedAthlete.name);
     const appUrl = typeof window !== 'undefined' ? window.location.origin : '';
-    const text = `🏋️ ACCESO KINETIX FUNCTIONAL ZONE\nHola ${selectedAthlete.name.split(' ')[0]}, aquí está tu acceso:\n🔗 Link: ${appUrl}\n👤 Usuario: ${uname}\n🔑 Contraseña: ${selectedAthlete.password || 'kinetix.atleta'}\n(Puedes cambiar tu contraseña dentro de tu Perfil)`;
+    const text = `🏋️ ACCESO KINETIX FUNCTIONAL ZONE\nHola ${selectedAthlete.name.split(' ')[0]}, aquí está tu acceso:\n🔗 Link: ${appUrl}\n👤 Usuario: ${uname}\n🔑 Contraseña: ${selectedAthlete.password || 'kinetix.atleta'}\n(Puedes cambiar tu contraseña dentro de tu Perfil)\n\n📲 Cómo instalarla en tu celular:\n• iPhone: Abre el link en Safari → Compartir (↑) → Agregar a pantalla de inicio\n• Android: Abre el link en Chrome → Menú (⋮) → Instalar aplicación / Agregar a pantalla principal`;
     navigator.clipboard.writeText(text);
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2500);
@@ -967,7 +967,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
     if (!selectedAthlete) return '#';
     const uname = selectedAthlete.username || generateUsernameFromName(selectedAthlete.name);
     const appUrl = typeof window !== 'undefined' ? window.location.origin : '';
-    const msg = `Hola ${selectedAthlete.name.split(' ')[0]} 👋 Aquí está tu acceso a Kinetix Functional Zone:\n\n🔗 ${appUrl}\n👤 Usuario: ${uname}\n🔑 Contraseña: ${selectedAthlete.password || 'kinetix.atleta'}\n\nAl entrar puedes cambiar tu contraseña en Perfil.`;
+    const msg = `Hola ${selectedAthlete.name.split(' ')[0]} 👋 Aquí está tu acceso a Kinetix Functional Zone:\n\n🔗 ${appUrl}\n👤 Usuario: ${uname}\n🔑 Contraseña: ${selectedAthlete.password || 'kinetix.atleta'}\n\nAl entrar puedes cambiar tu contraseña en Perfil.\n\n📲 Cómo instalarla en tu celular:\n• iPhone: Abre el link en Safari → Compartir (↑) → Agregar a pantalla de inicio\n• Android: Abre el link en Chrome → Menú (⋮) → Instalar aplicación / Agregar a pantalla principal`;
     return `https://wa.me/?text=${encodeURIComponent(msg)}`;
   };
 
