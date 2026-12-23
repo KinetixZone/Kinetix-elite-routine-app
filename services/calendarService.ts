@@ -210,6 +210,29 @@ class CalendarService {
       const pendingDeleteSet = new Set(this.getPendingDeletes());
       const pendingUpserts = this.getPendingUpserts();
 
+      // Guardar solo vista previa de solo lectura (fecha + título, SIN ejercicios ni IDs de plantilla) para que el atleta sepa qué toca mañana
+      if (isClientUser && idFilterList) {
+        const previewMap = new Map<string, { dateStr: string; title: string; type: CalendarEvent['type'] }>();
+        cloudEvents.forEach(e => {
+          if (!e.athleteIds.some(aid => idFilterList.includes(aid))) return;
+          if (pendingDeleteSet.has(e.id)) return;
+          const evtDay = String(e.start || '').slice(0, 10);
+          if (!evtDay || evtDay <= serverTodayIso) return;
+          if (e.type !== 'workout' && e.type !== 'rest') return;
+          previewMap.set(evtDay, {
+            dateStr: evtDay,
+            title: String(e.title || '').trim(),
+            type: e.type
+          });
+        });
+        try {
+          const sorted = Array.from(previewMap.values())
+            .sort((a, b) => a.dateStr.localeCompare(b.dateStr))
+            .slice(0, 14);
+          localStorage.setItem('kinetix_upcoming_preview', JSON.stringify(sorted));
+        } catch {}
+      }
+
       // La nube es autoritativa para eventos >= cutoffIso, manteniendo cualquier evento local aún pendiente de subir
       const map = new Map<string, CalendarEvent>();
       filteredCloud.forEach(ce => {
@@ -228,6 +251,19 @@ class CalendarService {
       return merged;
     } catch (e) {
       return local;
+    }
+  }
+
+  getUpcomingPreviews(): Array<{ dateStr: string; title: string; type: CalendarEvent['type'] }> {
+    try {
+      const todayIso = storageService.getServerTodayIsoSync();
+      const raw = localStorage.getItem('kinetix_upcoming_preview');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((item: any) => item && typeof item.dateStr === 'string' && item.dateStr > todayIso);
+    } catch {
+      return [];
     }
   }
 

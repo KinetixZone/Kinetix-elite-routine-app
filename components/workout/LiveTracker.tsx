@@ -5,6 +5,7 @@ import { storageService } from '../../services/storageService';
 import { getYoutubeEmbedUrl } from '../../lib/youtube';
 import { UnitConverterModal } from '../ui/UnitConverterModal';
 import { getWeightEquivalenceHint, WeightUnit } from '../../lib/units';
+import { getWorkoutWarmup, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitLabel, getBlockEquivalenceHint } from '../../lib/workoutMeta';
 import { QuickNotes } from './QuickNotes';
 import { registerBackHandler } from '../../lib/backInterceptor';
 
@@ -239,6 +240,13 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [unlockHint, setUnlockHint] = useState(false);
   const lastUnlockTapRef = useRef<number>(0);
   const [displayUnit, setDisplayUnit] = useState<WeightUnit>(user?.preferredUnit || 'kg');
+  const workoutWarmup = useMemo(() => getWorkoutWarmup(workout), [workout]);
+  const [warmupDone, setWarmupDone] = useState(false);
+  const [warmupExpanded, setWarmupExpanded] = useState(true);
+  const getRowUnit = (ex: WorkoutExercise): 'kg' | 'lbs' | 'placas' => {
+    if (getBlockLoadUnit(ex) === 'placas') return 'placas';
+    return displayUnit;
+  };
   const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
   const [elapsed, setElapsed] = useState(0);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -641,16 +649,25 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       const manualW = progress.performanceData[row.exerciseId]?.weights[row.globalIndex];
       const manualR = progress.performanceData[row.exerciseId]?.reps[row.globalIndex];
       const ghost = ghostMap[row.exerciseId];
-      const baseTargetKg = ghost?.weight || parseWeightValue(row.targetWeight);
-      
+      const rowUnit = getRowUnit(ex);
+      const blockUnit = getBlockLoadUnit(ex);
+      const rawTarget = parseWeightValue(row.targetWeight);
+      const baseTarget = ghost?.weight
+        ? (blockUnit === 'placas' ? ghost.weight : ghost.weight)
+        : rawTarget;
+
       const hasManualW = manualW !== undefined && !isNaN(manualW) && manualW > 0;
       const finalWeight = hasManualW
-        ? (displayUnit === 'lbs' ? Math.round((manualW / 2.20462) * 10) / 10 : manualW)
-        : baseTargetKg;
+        ? (rowUnit === 'lbs' ? Math.round((manualW / 2.20462) * 10) / 10 : manualW)
+        : (ghost?.weight ? ghost.weight : (blockUnit === 'lbs' ? Math.round((rawTarget / 2.20462) * 10) / 10 : rawTarget));
 
       const visibleWeightValue = hasManualW
         ? manualW
-        : (displayUnit === 'lbs' ? Math.round(baseTargetKg * 2.20462 * 10) / 10 : baseTargetKg);
+        : (rowUnit === 'placas'
+          ? baseTarget
+          : rowUnit === 'lbs'
+          ? (ghost?.weight ? Math.round(ghost.weight * 2.20462 * 10) / 10 : rawTarget)
+          : (blockUnit === 'lbs' ? Math.round((rawTarget / 2.20462) * 10) / 10 : baseTarget));
       
       const finalReps = manualR !== undefined && !isNaN(manualR) && manualR > 0 
         ? manualR 
@@ -716,7 +733,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     }
   };
 
-  const updateInput = (exId: string, idx: number, field: 'weights' | 'reps', val: string) => {
+  const updateInput = (exId: string, idx: number, field: 'weights' | 'reps', val: string, rowUnit: 'kg' | 'lbs' | 'placas' = displayUnit) => {
     let cleaned: string;
     if (field === 'weights') {
       const withDot = val.replace(/,/g, '.').replace(/[^0-9.]/g, '');
@@ -737,7 +754,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       const updatedLogs = p.workoutLogs.map(l => {
         if (l.exerciseId === exId && l.setIndex === idx) {
           if (field === 'weights') {
-            const wKg = isNaN(parsed) ? 0 : (displayUnit === 'lbs' ? Math.round((parsed / 2.20462) * 10) / 10 : parsed);
+            const wKg = isNaN(parsed) ? 0 : (rowUnit === 'lbs' ? Math.round((parsed / 2.20462) * 10) / 10 : parsed);
             return { ...l, weight: wKg };
           }
           return { ...l, reps: isNaN(parsed) ? 0 : parsed };
@@ -765,15 +782,21 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const handleFillPreviousSession = (exIdx: number, rows: TrackingRow[]) => {
     setRawInputs({});
     setProgress(p => {
+      const ex = workout.exercises[exIdx];
+      const blockUnit = getBlockLoadUnit(ex);
+      const rowUnit = getRowUnit(ex);
       const nextPerf = { ...p.performanceData };
       let filledAny = false;
       rows.forEach(row => {
         const g = ghostMap[row.exerciseId];
-        const refKg = g && (g.weight > 0 || g.reps > 0) ? g.weight : parseWeightValue(row.targetWeight);
+        const hasGhost = !!(g && (g.weight > 0 || g.reps > 0));
+        const refVal = hasGhost ? g!.weight : parseWeightValue(row.targetWeight);
         const refReps = g && g.reps > 0 ? g.reps : parseWeightValue(row.targetReps);
-        const visibleWeight = displayUnit === 'lbs'
-          ? Math.round(refKg * 2.20462 * 10) / 10
-          : refKg;
+        const visibleWeight = rowUnit === 'placas'
+          ? refVal
+          : rowUnit === 'lbs'
+          ? (hasGhost ? Math.round(refVal * 2.20462 * 10) / 10 : (blockUnit === 'lbs' ? refVal : Math.round(refVal * 2.20462 * 10) / 10))
+          : (hasGhost ? refVal : (blockUnit === 'lbs' ? Math.round((refVal / 2.20462) * 10) / 10 : refVal));
         const exData = nextPerf[row.exerciseId] || { weights: [], reps: [] };
         const nextWeights = [...(exData.weights || [])];
         const nextReps = [...(exData.reps || [])];
@@ -1220,6 +1243,89 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
 
       {/* EXERCISES LIST */}
       <div className="relative z-20 p-4 space-y-4 max-w-2xl mx-auto">
+        {hasActiveWarmup(workoutWarmup) && workoutWarmup && (
+          <div className={`rounded-[28px] border transition-all overflow-hidden ${warmupDone ? 'bg-emerald-950/20 border-emerald-500/35' : 'bg-orange-950/20 border-orange-500/35'}`}>
+            <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setWarmupExpanded(v => !v)}
+                className="flex items-center gap-3 text-left min-w-0 flex-1"
+              >
+                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-lg shrink-0 ${warmupDone ? 'bg-emerald-600 text-white' : 'bg-orange-500/20 text-orange-300 border border-orange-500/30'}`}>
+                  {warmupDone ? '✓' : '🔥'}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black uppercase tracking-wider text-orange-300">
+                    Calentamiento: {workoutWarmup.mode || 'Activación libre'}
+                  </p>
+                  <p className="text-[11px] text-white/60">
+                    {workoutWarmup.durationMin ? `${workoutWarmup.durationMin} min` : 'Duración libre'}
+                    {workoutWarmup.items?.length ? ` · ${workoutWarmup.items.length} paso(s)` : ''}
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWarmupDone(v => !v);
+                  if (!warmupDone) setWarmupExpanded(false);
+                }}
+                className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shrink-0 ${
+                  warmupDone ? 'bg-emerald-600 text-white' : 'bg-orange-500 text-black hover:bg-orange-400'
+                }`}
+              >
+                {warmupDone ? 'Hecho ✓' : 'Marcar listo'}
+              </button>
+            </div>
+            {warmupExpanded && (
+              <div className="px-4 sm:px-5 pb-5 pt-1 border-t border-white/10 space-y-3">
+                {workoutWarmup.notes && (
+                  <p className="text-xs text-white/85 leading-relaxed whitespace-pre-line">{workoutWarmup.notes}</p>
+                )}
+                {workoutWarmup.videoUrl && (
+                  <div className="relative rounded-2xl overflow-hidden border border-white/10 aspect-video bg-black">
+                    <iframe
+                      src={getYoutubeEmbedUrl(workoutWarmup.videoUrl)}
+                      className="w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      title="Video calentamiento"
+                    />
+                  </div>
+                )}
+                {workoutWarmup.items && workoutWarmup.items.length > 0 && (
+                  <div className="space-y-2.5">
+                    {workoutWarmup.items.filter(it => it.name?.trim()).map((it, wIdx) => (
+                      <div key={wIdx} className="bg-black/50 border border-white/10 rounded-2xl p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-black uppercase text-white">{it.name}</p>
+                          {it.duration && (
+                            <span className="text-[10px] font-bold text-orange-300 bg-orange-500/15 px-2 py-0.5 rounded-lg shrink-0">
+                              {it.duration}
+                            </span>
+                          )}
+                        </div>
+                        {it.notes && <p className="text-[11px] text-white/65 leading-relaxed">{it.notes}</p>}
+                        {it.videoUrl && (
+                          <div className="relative rounded-xl overflow-hidden border border-white/10 aspect-video bg-black">
+                            <iframe
+                              src={getYoutubeEmbedUrl(it.videoUrl)}
+                              className="w-full h-full"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                              title={it.name}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {workout.exercises.map((ex, i) => {
           if (focusMode && i !== activeIdx) return null;
           const rows = generateTrackingRows(ex);
@@ -1365,9 +1471,10 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                     const hasAnyGhost = rows.some(r => !!ghostMap[r.exerciseId]);
                     const hasAnyTarget = rows.some(r => parseWeightValue(r.targetWeight) > 0 || parseWeightValue(r.targetReps) > 0);
                     if (!hasAnyGhost && !hasAnyTarget) return null;
+                    const rowUnit = getRowUnit(ex);
                     const primaryGhost = ghostMap[ex.exerciseId];
                     const hintText = primaryGhost
-                      ? `${displayUnit === 'lbs' ? Math.round(primaryGhost.weight * 2.20462 * 10) / 10 : primaryGhost.weight} ${displayUnit} × ${primaryGhost.reps}`
+                      ? `${rowUnit === 'lbs' ? Math.round(primaryGhost.weight * 2.20462 * 10) / 10 : primaryGhost.weight} ${rowUnit} × ${primaryGhost.reps}`
                       : '';
                     return (
                       <div className="flex items-center justify-between gap-2 pt-1">
@@ -1410,20 +1517,25 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                           <div className="flex-1 grid grid-cols-2 gap-2 sm:gap-3 min-w-0">
                             <div className="min-w-0">
                               <div className="flex justify-between items-center gap-1 mb-0.5">
-                                <span className="text-[9px] text-white/50 uppercase font-black">{displayUnit.toUpperCase()}</span>
+                                <span className={`text-[9px] uppercase font-black ${getRowUnit(ex) === 'placas' ? 'text-amber-400' : 'text-white/50'}`}>
+                                  {formatLoadUnitLabel(getRowUnit(ex))}
+                                </span>
                                 {(() => {
+                                  const rowUnit = getRowUnit(ex);
+                                  const blockUnit = getBlockLoadUnit(ex);
+                                  if (rowUnit === 'placas') return null;
                                   const enteredVal = progress.performanceData[row.exerciseId]?.weights[row.globalIndex];
                                   if (enteredVal && enteredVal > 0) {
                                     return (
                                       <span className="text-[8px] text-cyan-400 font-mono font-bold truncate">
-                                        {getWeightEquivalenceHint(enteredVal, displayUnit)}
+                                        {getBlockEquivalenceHint(enteredVal, rowUnit)}
                                       </span>
                                     );
                                   }
-                                  const refKg = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
-                                  return refKg > 0 ? (
+                                  const refVal = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
+                                  return refVal > 0 ? (
                                     <span className="text-[8px] text-cyan-400/75 font-mono font-bold truncate">
-                                      {getWeightEquivalenceHint(refKg, 'kg')}
+                                      {getBlockEquivalenceHint(refVal, rowGhost ? 'kg' : blockUnit)}
                                     </span>
                                   ) : null;
                                 })()}
@@ -1434,11 +1546,19 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                 enterKeyHint="next"
                                 disabled={touchLock}
                                 placeholder={(() => {
-                                  const refKg = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
-                                  if (!refKg) return '—';
-                                  return displayUnit === 'lbs'
-                                    ? `${Math.round(refKg * 2.20462 * 10) / 10}`
-                                    : `${refKg}`;
+                                  const rowUnit = getRowUnit(ex);
+                                  const blockUnit = getBlockLoadUnit(ex);
+                                  const refVal = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
+                                  if (!refVal) return '—';
+                                  if (rowUnit === 'placas') return `${refVal}`;
+                                  if (rowUnit === 'lbs') {
+                                    return rowGhost
+                                      ? `${Math.round(refVal * 2.20462 * 10) / 10}`
+                                      : blockUnit === 'lbs' ? `${refVal}` : `${Math.round(refVal * 2.20462 * 10) / 10}`;
+                                  }
+                                  return rowGhost
+                                    ? `${refVal}`
+                                    : blockUnit === 'lbs' ? `${Math.round((refVal / 2.20462) * 10) / 10}` : `${refVal}`;
                                 })()} 
                                 className={`w-full bg-white/[0.04] rounded-xl px-2.5 py-2 text-base font-black text-white outline-none border border-white/10 focus:border-red-500 transition-colors disabled:opacity-75 ${
                                   rowGhost ? 'placeholder-white/45' : 'placeholder-white/20'
@@ -1450,7 +1570,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                   return v !== undefined && !isNaN(v) && v > 0 ? String(v) : '';
                                 })()} 
                                 onFocus={e => e.currentTarget.select()}
-                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'weights', e.target.value)}
+                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'weights', e.target.value, getRowUnit(ex))}
                                 onBlur={() => clearRawInput(row.exerciseId, row.globalIndex, 'weights')}
                               />
                             </div>

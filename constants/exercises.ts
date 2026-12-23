@@ -1265,5 +1265,93 @@ export const EXERCISES_DB: Exercise[] = [
     videoUrl: 'https://www.youtube.com/watch?v=xx8WkFrST2Y',
     technique: 'Mismo patrón que el Power Clean con triple extensión potente y encogimiento de trapecios sin fase de recepción.',
     commonErrors: ['Doblar los codos antes de completar la extensión de cadera']
+  },
+
+  // ==========================================
+  // --- CARDIO & CALENTAMIENTO (CORREDORA / MÁQUINAS) ---
+  // ==========================================
+  {
+    id: 'crd-01',
+    name: 'Corredora / Caminadora Inclinada (Warmup / Cardio)',
+    muscleGroup: 'Cardio & Calentamiento',
+    videoUrl: 'https://www.youtube.com/watch?v=HwXYMPGjlUg',
+    technique: 'Inicia 2-3 min suave (0-2% inclinación) y sube progresivamente a caminata vigorosa o pendiente controlada. Pecho erguido, mirada al frente y sin colgarse de los barandales.',
+    commonErrors: ['Sostenerse fuerte de los pasamanos quitando trabajo a glúteos y core', 'Caminar mirando hacia abajo redondeando espalda']
+  },
+  {
+    id: 'crd-02',
+    name: 'Bici Estática / Spinning (Calentamiento)',
+    muscleGroup: 'Cardio & Calentamiento',
+    videoUrl: 'https://www.youtube.com/watch?v=oMcSAyzyQX4',
+    technique: 'Asiento a la altura de la cadera. Pedaleo redondo y fluido (75-90 RPM) con resistencia baja a media durante 5-10 min para elevar temperatura y lubricar rodillas.',
+    commonErrors: ['Asiento demasiado bajo sobrecargando rodillas', 'Balancear la cadera de lado a lado por asiento muy alto']
+  },
+  {
+    id: 'crd-03',
+    name: 'Elíptica (Calentamiento / Bajo Impacto)',
+    muscleGroup: 'Cardio & Calentamiento',
+    videoUrl: 'https://www.youtube.com/watch?v=EesEvYohy5o',
+    technique: 'Apoya todo el pie en el pedal, mantén el torso erguido y empuja/jala las manijas de forma alternada activando tren superior e inferior sin impacto articular.',
+    commonErrors: ['Cargar todo el peso en puntas de pie', 'Encorvarse sobre la consola']
+  },
+  {
+    id: 'crd-04',
+    name: 'Remo Ergómetro (Rowing Machine)',
+    muscleGroup: 'Cardio & Calentamiento',
+    videoUrl: 'https://www.youtube.com/watch?v=ZN0J6qKCIrI',
+    technique: 'Secuencia clara: empuja con piernas, inclina ligeramente el torso y jala hacia costillas bajas. Regresa en orden inverso: brazos, torso y rodillas.',
+    commonErrors: ['Jalar primero con brazos antes de extender piernas', 'Redondear la espalda baja en la captura']
+  },
+  {
+    id: 'crd-05',
+    name: 'Salto de Cuerda Básico (Jump Rope)',
+    muscleGroup: 'Cardio & Calentamiento',
+    videoUrl: 'https://www.youtube.com/watch?v=XSY9AE72inM',
+    technique: 'Codos pegados a las costillas, gira la cuerda solo desde las muñecas. Saltos bajos y reactivos sobre metatarsos aterrizando suave.',
+    commonErrors: ['Abrir demasiado los brazos', 'Saltar demasiado alto flexionando rodillas en exceso']
+  },
+  {
+    id: 'crd-06',
+    name: 'Escaladora / StairMaster (Calentamiento / Cardio)',
+    muscleGroup: 'Cardio & Calentamiento',
+    videoUrl: 'https://www.youtube.com/watch?v=LM9lgFK4mkk',
+    technique: 'Pasos completos apoyando el talón y empujando desde el glúteo. Mantén la postura alta tocando ligeramente los apoyos solo para equilibrio.',
+    commonErrors: ['Apoyar el peso del cuerpo en las manos o codos', 'Dar pasos cortos solo con puntas']
+  },
+
+  // ==========================================
+  // --- MOVILIDAD & ACTIVACIÓN ADICIONAL ---
+  // ==========================================
+  {
+    id: 'flx-11',
+    name: 'Movilidad de Hombros con Banda (Warmup)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://www.youtube.com/watch?v=I3TCx8Yd_Lk',
+    technique: 'Secuencia fluida de rotaciones externas, pasajes sobre la cabeza y retracciones escapulares con banda ligera antes de empujes o tracciones.',
+    commonErrors: ['Usar banda demasiado dura compensando con la espalda baja', 'Acelerar el recorrido sin control']
+  },
+  {
+    id: 'flx-12',
+    name: 'Rutina Dinámica de Movilidad de Cadera (5 min)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://www.youtube.com/watch?v=Jaw7LUmEkBk',
+    technique: 'Transiciones controladas de cadera, flexores y aductores ideales antes de sentadilla, peso muerto o día de pierna.',
+    commonErrors: ['Rebotar bruscamente en el rango final', 'Contener la respiración']
+  },
+  {
+    id: 'flx-13',
+    name: 'Band Pull-Aparts (Activación Escapular)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://www.youtube.com/watch?v=stwYTTPXubo',
+    technique: 'Brazos extendidos al frente a altura del pecho; abrir la banda juntando escápulas atrás con pausa de 1 segundo sin encoger hombros.',
+    commonErrors: ['Elevar los trapecios hacia las orejas', 'Doblar codos o arquear la zona lumbar']
+  },
+  {
+    id: 'flx-14',
+    name: 'Inchworm Walkout (Caminata de Gusano)',
+    muscleGroup: 'Movilidad & Flexibilidad',
+    videoUrl: 'https://www.youtube.com/watch?v=7jeW4v_oaes',
+    technique: 'Desde pie, baja manos al piso con rodillas casi extendidas, camina hacia plancha firme apretando abdomen/glúteos y regresa lento.',
+    commonErrors: ['Dejar caer la cadera en la plancha', 'Doblar excesivamente las rodillas perdiendo estiramiento posterior']
   }
 ];

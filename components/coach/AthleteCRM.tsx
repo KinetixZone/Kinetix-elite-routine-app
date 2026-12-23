@@ -4,6 +4,8 @@ import { storageService, generateUsernameFromName, AthleteIntegritySummary } fro
 import { calendarService } from '../../services/calendarService';
 import { aiService, COACH_QUICK_NOTES } from '../../services/aiService';
 import { ExerciseBlockEditor } from './ExerciseBlockEditor';
+import { WarmupEditor } from './WarmupEditor';
+import { getWorkoutWarmup, packWarmupIntoExercises } from '../../lib/workoutMeta';
 import { exportAthletesToCSV, exportAthletesToXML, downloadAthletesTemplateCSV, parseAthletesFromFile, ParsedAthleteImport } from '../../lib/csvExport';
 import { registerBackHandler } from '../../lib/backInterceptor';
 
@@ -2173,6 +2175,10 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                         onClick={async () => {
                           const isolatedToSave: Workout = {
                             ...editingInstance,
+                            exercises: packWarmupIntoExercises(
+                              editingInstance.exercises || [],
+                              getWorkoutWarmup(editingInstance)
+                            ),
                             isTemplate: false,
                             assignedTo: selectedAthlete!.id
                           };
@@ -2211,6 +2217,17 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                       </div>
                       <div className={`w-12 h-6 rounded-full transition-colors ${editingInstance.location ? 'bg-red-600' : 'bg-white/10'}`} />
                   </div>
+
+                  <WarmupEditor
+                    warmup={getWorkoutWarmup(editingInstance)}
+                    availableExercises={storageService.getExercises()}
+                    onChange={nextWarmup =>
+                      updateEditingInstanceWithUndo({
+                        ...editingInstance,
+                        warmup: nextWarmup
+                      })
+                    }
+                  />
 
                   {editingInstance.exercises.map((ex, idx) => (
                       <div key={idx} className="relative group">

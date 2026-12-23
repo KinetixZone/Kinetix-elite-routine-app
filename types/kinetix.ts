@@ -167,12 +167,31 @@ export interface ProgressionRule {
     increment: number;
 }
 
+export type LoadUnit = 'kg' | 'lbs' | 'placas';
+
+export interface WarmupItem {
+  name: string;
+  duration?: string;
+  notes?: string;
+  videoUrl?: string;
+}
+
+export interface WarmupConfig {
+  enabled?: boolean;
+  mode?: string;
+  durationMin?: number;
+  notes?: string;
+  videoUrl?: string;
+  items?: WarmupItem[];
+}
+
 export interface WorkoutExercise {
   exerciseId: string; 
   name: string; 
   targetSets: number; 
   targetReps: string;
   targetLoad?: string; 
+  loadUnit?: LoadUnit; // Unidad por bloque: kg (default), lbs o placas
   targetRest?: number; 
   targetRir?: string; // Reps In Reserve (ej: "2", "2, 1, 0")
   targetRpe?: string; // Rating of Perceived Exertion (ej: "8", "@8.5")
@@ -196,7 +215,7 @@ export interface WorkoutExercise {
   supersetChain?: { 
     exerciseId: string; 
     name: string; 
-    targetReps: string;
+    targetReps: string; 
     targetLoad?: string;
     videoUrl?: string;
   }[];
@@ -211,6 +230,7 @@ export interface WorkoutExercise {
   };
   _tplTags?: string[];
   _tplDuration?: number;
+  _tplWarmup?: WarmupConfig;
 }
 
 export interface Workout {
@@ -227,6 +247,7 @@ export interface Workout {
   location?: string; 
   tags?: string[];
   estimatedDurationMin?: number;
+  warmup?: WarmupConfig;
 }
 
 export interface ProgressState {

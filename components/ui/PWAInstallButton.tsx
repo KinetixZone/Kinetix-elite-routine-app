@@ -10,6 +10,8 @@ export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isInAppBrowser, setIsInAppBrowser] = useState(false);
+  const [isIOSSafari, setIsIOSSafari] = useState(false);
 
   useEffect(() => {
     const isStandalone =
@@ -18,7 +20,12 @@ export function usePWAInstall() {
     setIsInstalled(isStandalone);
 
     const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
+    const ios = /iphone|ipad|ipod/.test(ua) || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+    const inApp = /whatsapp|instagram|fbav|fban|messenger|line\/|tiktok|snapchat|twitter|gsa\//.test(ua);
+    const isAltIOSBrowser = /crios|fxios|edgios|opios/.test(ua);
+    setIsIOS(ios);
+    setIsInAppBrowser(inApp);
+    setIsIOSSafari(ios && !inApp && !isAltIOSBrowser && /safari/.test(ua));
 
     const onPrompt = (e: Event) => {
       e.preventDefault();
@@ -49,12 +56,13 @@ export function usePWAInstall() {
     return false;
   };
 
-  return { isInstallable: !!deferredPrompt, isInstalled, isIOS, install };
+  return { isInstallable: !!deferredPrompt, isInstalled, isIOS, isInAppBrowser, isIOSSafari, install };
 }
 
 export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isInAppBrowser, isIOSSafari, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
     if (!showGuide) return;
@@ -74,6 +82,26 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
       window.removeEventListener('keydown', onKey);
     };
   }, [showGuide]);
+
+  const handleCopyLink = async () => {
+    try {
+      const url = window.location.origin + '/';
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const input = document.createElement('input');
+        input.value = url;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2500);
+    } catch {
+      setCopiedUrl(false);
+    }
+  };
 
   if (isInstalled) return null;
 
@@ -96,15 +124,52 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         <div onClick={() => setShowGuide(false)} className="fixed inset-0 z-[2500] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] border border-cyan-500/30 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black uppercase italic text-white">Instalar en tu Celular</h3>
+              <h3 className="text-base font-black uppercase italic text-white">
+                {isIOS ? 'Instalar en iPhone / iPad' : 'Instalar en tu Celular'}
+              </h3>
               <button type="button" onClick={() => setShowGuide(false)} className="text-white/50 hover:text-white text-sm px-2">✕</button>
             </div>
+
+            {isInAppBrowser && (
+              <div className="bg-amber-950/60 border border-amber-500/40 rounded-2xl p-3 text-[11px] text-amber-100 leading-relaxed space-y-2">
+                <p>
+                  <strong>Estás dentro de otra app</strong> (WhatsApp, Instagram o Facebook). Ahí no aparece la opción de instalar.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider transition-all"
+                >
+                  {copiedUrl ? '✓ Enlace copiado — Pégalo en Safari' : '📋 Copiar enlace para abrir en Safari'}
+                </button>
+              </div>
+            )}
+
             {isIOS ? (
-              <ol className="text-xs text-white/80 space-y-2 list-decimal pl-4 leading-relaxed">
-                <li>Abre este link en <strong>Safari</strong> (no dentro de WhatsApp).</li>
-                <li>Toca el ícono de <strong>Compartir</strong> (cuadro con flecha hacia arriba) abajo en Safari.</li>
-                <li>Desliza y selecciona <strong>"Agregar a pantalla de inicio"</strong>.</li>
-              </ol>
+              <div className="space-y-3">
+                <p className="text-[11px] text-white/60 leading-relaxed">
+                  En iPhone Apple no usa botón de descarga directa como Android; se instala desde el botón <strong>Compartir</strong>:
+                </p>
+                <ol className="text-xs text-white/85 space-y-2 list-decimal pl-4 leading-relaxed">
+                  {!isIOSSafari && (
+                    <li>Abre este enlace en <strong>Safari</strong> (el navegador de la brújula azul).</li>
+                  )}
+                  <li>
+                    Toca el ícono de <strong>Compartir</strong> (cuadro con flecha hacia arriba <strong>↑</strong>) {isIOSSafari ? 'abajo en la barra' : 'arriba o abajo'}.
+                  </li>
+                  <li>Baja un poco y elige <strong>"Agregar a pantalla de inicio"</strong> (o <em>Add to Home Screen</em>).</li>
+                  <li>Toca <strong>"Agregar"</strong> arriba a la derecha.</li>
+                </ol>
+                {!isInAppBrowser && (
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-cyan-300 text-[10px] font-black uppercase tracking-wider transition-all border border-white/10"
+                  >
+                    {copiedUrl ? '✓ Enlace copiado' : '📋 Copiar enlace de la app'}
+                  </button>
+                )}
+              </div>
             ) : (
               <ol className="text-xs text-white/80 space-y-2 list-decimal pl-4 leading-relaxed">
                 <li>Abre este link en <strong>Chrome</strong> o <strong>Edge</strong>.</li>
@@ -112,8 +177,9 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                 <li>Selecciona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>.</li>
               </ol>
             )}
+
             <p className="text-[11px] text-cyan-300/80">
-              Se abrirá en pantalla completa con el logo de Kinetix como una app nativa, gratis y sin tiendas.
+              Se abrirá en pantalla completa con el ícono de Kinetix como una app nativa, gratis y sin tiendas.
             </p>
             <button
               type="button"

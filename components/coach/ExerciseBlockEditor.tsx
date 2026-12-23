@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { WorkoutExercise, TrainingMethod, DropSetNode, SetType, Exercise } from '../../types/kinetix';
+import { WorkoutExercise, TrainingMethod, DropSetNode, SetType, Exercise, LoadUnit } from '../../types/kinetix';
 import { storageService } from '../../services/storageService';
 import { getYoutubeEmbedUrl } from '../../lib/youtube';
-import { getWeightEquivalenceHint } from '../../lib/units';
+import { getBlockLoadUnit, formatLoadUnitLabel, formatLoadUnitShort, getBlockEquivalenceHint } from '../../lib/workoutMeta';
 import { registerBackHandler } from '../../lib/backInterceptor';
 
 interface Props {
@@ -670,8 +670,44 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
         )}
 
         {/* MATRIZ DE RENDIMIENTO (STD / AHAP / BISERIE / TRISERIE / GIGANTE / DROPSET / TOPSET / RESTPAUSE) */}
-        {(['standard', 'ahap', 'biserie', 'triserie', 'giant_set', 'dropset', 'topset_backoff', 'restpause', 'clusters'].includes(exercise.method || '')) && (
+        {(['standard', 'ahap', 'biserie', 'triserie', 'giant_set', 'dropset', 'topset_backoff', 'restpause', 'clusters'].includes(exercise.method || '')) && (() => {
+            const blockUnit = getBlockLoadUnit(exercise);
+            const unitLabel = formatLoadUnitLabel(blockUnit);
+            const unitShort = formatLoadUnitShort(blockUnit);
+            return (
             <div className="bg-black/40 p-6 rounded-[32px] border border-white/5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[9px] font-black uppercase tracking-widest text-white/45">
+                      Unidad de carga del bloque:
+                    </span>
+                    <div className="inline-flex bg-black/80 p-0.5 rounded-xl border border-white/10">
+                      {(['kg', 'lbs', 'placas'] as LoadUnit[]).map(u => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => handleUpdate({ loadUnit: u })}
+                          className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
+                            blockUnit === u
+                              ? u === 'lbs'
+                                ? 'bg-cyan-500 text-black'
+                                : u === 'placas'
+                                ? 'bg-amber-500 text-black'
+                                : 'bg-red-600 text-white'
+                              : 'text-white/45 hover:text-white'
+                          }`}
+                        >
+                          {u === 'placas' ? 'Placas' : u.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {blockUnit === 'placas' && (
+                    <span className="text-[9px] font-bold text-amber-300/80">
+                      Número de placas / stack (sin conversión kg/lbs)
+                    </span>
+                  )}
+                </div>
                 {(exercise.targetSets || 1) > 1 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/5">
                     <span className="text-[9px] font-black uppercase tracking-widest text-white/45">
@@ -684,7 +720,7 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                         className="px-3 py-1.5 rounded-xl bg-yellow-500/15 hover:bg-yellow-500 text-yellow-400 hover:text-black border border-yellow-500/30 text-[9px] font-black uppercase tracking-wider transition-all"
                         title="Copiar peso del Set 1 a todas las series de A"
                       >
-                        ⇄ Mismo Peso A ({(() => { const v = (exercise.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} kg)
+                        ⇄ Mismo Peso A ({(() => { const v = (exercise.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} {unitShort})
                       </button>
                       <button
                         type="button"
@@ -701,7 +737,7 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                             onClick={() => applyFirstSetToAll('targetLoad', 'pair')}
                             className="px-3 py-1.5 rounded-xl bg-blue-500/15 hover:bg-blue-500 text-blue-300 hover:text-white border border-blue-500/30 text-[9px] font-black uppercase tracking-wider transition-all"
                           >
-                            ⇄ Mismo Peso B ({(() => { const v = (exercise.pair.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} kg)
+                            ⇄ Mismo Peso B ({(() => { const v = (exercise.pair.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} {unitShort})
                           </button>
                           <button
                             type="button"
@@ -745,10 +781,10 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                 <div className="bg-[#121215] p-3 rounded-2xl border border-white/5 space-y-2.5">
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-1.5">
-                                            <span className="text-[7px] font-black text-yellow-500 uppercase">A-KG</span>
+                                            <span className="text-[7px] font-black text-yellow-500 uppercase">A-{unitLabel}</span>
                                             {(() => {
                                                 const w = (exercise.targetLoad || '').split(',')[i]?.trim() || '0';
-                                                const hint = getWeightEquivalenceHint(w, 'kg');
+                                                const hint = getBlockEquivalenceHint(w, blockUnit);
                                                 return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                             })()}
                                         </div>
@@ -799,10 +835,10 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                     <div className="bg-[#0A0A0C] p-3 rounded-2xl border border-blue-500/20 space-y-2.5 animate-in fade-in slide-in-from-top-2">
                                         <div className="flex items-center justify-between">
                                             <div className="flex items-center gap-1.5">
-                                                <span className="text-[7px] font-black text-blue-500 uppercase">B-KG</span>
+                                                <span className="text-[7px] font-black text-blue-500 uppercase">B-{unitLabel}</span>
                                                 {(() => {
                                                     const w = (exercise.pair.targetLoad || '').split(',')[i]?.trim() || '0';
-                                                    const hint = getWeightEquivalenceHint(w, 'kg');
+                                                    const hint = getBlockEquivalenceHint(w, blockUnit);
                                                     return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                                 })()}
                                             </div>
@@ -844,10 +880,10 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                         <div key={sIdx} className={`bg-[#0A0A0C] p-3 rounded-2xl border ${borderClass} space-y-2.5 animate-in fade-in slide-in-from-top-2`}>
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-1.5">
-                                                    <span className={`text-[7px] font-black ${textClass} uppercase`}>{letter}-KG</span>
+                                                    <span className={`text-[7px] font-black ${textClass} uppercase`}>{letter}-{unitLabel}</span>
                                                     {(() => {
                                                         const w = (sub.targetLoad || '').split(',')[i]?.trim() || '0';
-                                                        const hint = getWeightEquivalenceHint(w, 'kg');
+                                                        const hint = getBlockEquivalenceHint(w, blockUnit);
                                                         return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                                     })()}
                                                 </div>
@@ -938,7 +974,8 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                     ))}
                 </div>
             </div>
-        )}
+            );
+        })()}
 
         {/* MODOS INTERVALOS (EMOM / TABATA) */}
         {(exercise.method === 'emom' || exercise.method === 'tabata') && (

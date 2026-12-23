@@ -3,6 +3,8 @@ import { Workout, WorkoutExercise, User, Exercise } from '../../types/kinetix';
 import { storageService } from '../../services/storageService';
 import { calendarService } from '../../services/calendarService';
 import { ExerciseBlockEditor } from './ExerciseBlockEditor';
+import { WarmupEditor } from './WarmupEditor';
+import { getWorkoutWarmup, packWarmupIntoExercises } from '../../lib/workoutMeta';
 import { ExerciseLibrary } from '../admin/ExerciseLibrary';
 import { exportWorkoutsToCSV, downloadWorkoutsTemplateCSV, parseWorkoutsFromCSV, exportWorkoutsToXML } from '../../lib/csvExport';
 import { registerBackHandler } from '../../lib/backInterceptor';
@@ -293,6 +295,7 @@ export const WorkoutManager: React.FC = () => {
         delete copy._tplDuration;
         return copy;
       });
+      prepared.exercises = packWarmupIntoExercises(prepared.exercises, prepared.warmup);
     }
     return prepared;
   };
@@ -1679,6 +1682,17 @@ export const WorkoutManager: React.FC = () => {
                       </div>
                     </div>
                </div>
+
+               <WarmupEditor
+                 warmup={getWorkoutWarmup(editingTemplate)}
+                 availableExercises={libraryExercises}
+                 onChange={nextWarmup =>
+                   updateEditingWithUndo({
+                     ...editingTemplate,
+                     warmup: nextWarmup
+                   })
+                 }
+               />
 
                <div className="space-y-4">
                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-2">

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kinetix-elite-v7.5';
+const CACHE_NAME = 'kinetix-elite-v7.6';
 const SHELL_URLS = ['/', '/index.html', '/manifest.json', '/pwa-192x192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

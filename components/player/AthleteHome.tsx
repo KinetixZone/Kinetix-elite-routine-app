@@ -6,6 +6,7 @@ import { storageService } from '../../services/storageService';
 import { EXERCISES_DB } from '../../constants/exercises';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import { registerBackHandler } from '../../lib/backInterceptor';
+import { getWorkoutWarmup, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitShort, inferMuscleFocusFromTitle } from '../../lib/workoutMeta';
 
 interface Props {
   user: User;
@@ -303,6 +304,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
     const allLogs = storageService.getAllLogs();
     const matchingIds = storageService.getMatchingUserIds(user);
     const matchingSet = new Set(matchingIds);
+    const upcomingPreviews = !isStaff ? calendarService.getUpcomingPreviews() : [];
+    const previewByDate = new Map(upcomingPreviews.map(p => [p.dateStr, p]));
     const week = [];
     for (let i = 0; i < 7; i++) {
         const d = new Date(monday);
@@ -311,7 +314,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
         const isToday = dateStr === todayIso;
         const isFuture = dateStr > todayIso;
         const isPast = dateStr < todayIso;
-        // Seguridad estricta: días futuros jamás consultan ni revelan rutinas a clientes
+        // Seguridad estricta: días futuros jamás consultan ni revelan ejercicios a clientes; solo título/enfoque de solo lectura
+        const futurePreview = (!isStaff && isFuture) ? previewByDate.get(dateStr) : undefined;
         const tplId = (isToday || isPast || isStaff) ? calendarService.getScheduledSession(d, matchingIds) : null;
         const directTpl = (isToday || isStaff) && !tplId
           ? availableWorkouts.find(
@@ -336,6 +340,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           : isPast && dayLogs.length > 0;
         const focusLabel = isPast
           ? (tpl ? getWorkoutMuscleFocus(tpl) : dayLogs.length > 0 ? getWorkoutMuscleFocus(undefined, dayLogs.map(l => l.exerciseId)) : '')
+          : futurePreview
+          ? (inferMuscleFocusFromTitle(futurePreview.title) || (futurePreview.type === 'rest' ? 'Descanso' : ''))
           : '';
         const exercisePreview = (isStaff && tpl?.exercises?.length)
           ? tpl.exercises.slice(0, 4).map(ex => ex.name).join(' · ')
@@ -347,16 +353,52 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           isToday,
           isFuture,
           isPast,
-          hasSession: (isToday || (isStaff && isFuture)) ? !!(tplId || directTpl) : false,
-          scheduledTitle: (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || '') : '',
+          hasSession: (isToday || (isStaff && isFuture)) ? !!(tplId || directTpl) : Boolean(futurePreview && futurePreview.type === 'workout'),
+          scheduledTitle: (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || '') : (futurePreview?.title || ''),
           exerciseCount: (isToday || isStaff) ? (tpl?.exercises?.length || 0) : 0,
           exercisePreview,
           isDone: hasLogs,
-          focusLabel
+          focusLabel,
+          isPreviewOnly: !!futurePreview
         });
     }
     return week;
   }, [user, isStaff, completionStatus.isDone, weekOffset, availableWorkouts, cloudSyncTick]);
+
+  const nextUpcomingDay = useMemo(() => {
+    const todayIso = storageService.getServerTodayIsoSync();
+    const tmr = new Date(`${todayIso}T12:00:00`);
+    tmr.setDate(tmr.getDate() + 1);
+    const tomorrowIso = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, '0')}-${String(tmr.getDate()).padStart(2, '0')}`;
+    if (!isStaff) {
+      const next = calendarService.getUpcomingPreviews().find(p => p.type === 'workout');
+      if (!next) return null;
+      const focus = inferMuscleFocusFromTitle(next.title);
+      return {
+        dateStr: next.dateStr,
+        isTomorrow: next.dateStr === tomorrowIso,
+        title: next.title || 'Sesión programada',
+        focus
+      };
+    }
+    const matchingIds = storageService.getMatchingUserIds(user);
+    for (let offset = 1; offset <= 7; offset++) {
+      const d = new Date(`${todayIso}T12:00:00`);
+      d.setDate(d.getDate() + offset);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const tplId = calendarService.getScheduledSession(d, matchingIds);
+      const tpl = tplId ? (availableWorkouts.find(w => w.id === tplId) || storageService.getWorkoutById(tplId)) : undefined;
+      if (tpl) {
+        return {
+          dateStr: iso,
+          isTomorrow: offset === 1,
+          title: tpl.publicTitle || tpl.name,
+          focus: getWorkoutMuscleFocus(tpl)
+        };
+      }
+    }
+    return null;
+  }, [isStaff, user, availableWorkouts, cloudSyncTick]);
 
   const togglePreferredUnit = (u: 'kg' | 'lbs') => {
     setUnitPref(u);
@@ -569,8 +611,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                              >
                                <span className="text-[10px] font-bold uppercase">{d.dayName}</span>
                                <span className="text-sm font-black tabular-nums">{d.dayNum}</span>
-                               <span className={`text-[9px] font-bold ${d.isDone ? 'text-emerald-400' : d.isToday && d.hasSession ? 'text-white' : isStaff && d.isFuture && d.hasSession ? 'text-cyan-300' : 'text-white/25'}`}>
-                                 {d.isDone ? '✓' : d.isToday && d.hasSession ? 'HOY' : isStaff && d.isFuture ? (d.hasSession ? 'PLAN' : '—') : '🔒'}
+                               <span className={`text-[9px] font-bold ${d.isDone ? 'text-emerald-400' : d.isToday && d.hasSession ? 'text-white' : d.isFuture && d.hasSession ? 'text-cyan-300' : 'text-white/25'}`}>
+                                 {d.isDone ? '✓' : d.isToday && d.hasSession ? 'HOY' : isStaff && d.isFuture ? (d.hasSession ? 'PLAN' : '—') : d.isFuture && d.hasSession ? '🔜' : '🔒'}
                                </span>
                              </button>
                            );
@@ -589,15 +631,43 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                               ? weeklyHorizon[selectedDayIdx].hasSession
                                 ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 📋 ${weeklyHorizon[selectedDayIdx].scheduledTitle || 'Rutina programada'} (${weeklyHorizon[selectedDayIdx].exerciseCount} ejercicios)`
                                 : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Sin rutina programada.`
-                              : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 🔒 Día futuro bloqueado · Tu rutina se desbloquea únicamente el día que corresponde entrenar.`}
+                              : weeklyHorizon[selectedDayIdx].hasSession
+                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Próximo entrenamiento → ${weeklyHorizon[selectedDayIdx].focusLabel || weeklyHorizon[selectedDayIdx].scheduledTitle || 'Sesión programada'} 🔒 (se abre ese día)`
+                              : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 🔒 Día futuro sin rutina asignada aún.`}
                           </span>
                           {isStaff && weeklyHorizon[selectedDayIdx].isFuture && weeklyHorizon[selectedDayIdx].exercisePreview && (
                             <span className="block text-[11px] text-cyan-300/80 truncate">
                               {weeklyHorizon[selectedDayIdx].exercisePreview}
                             </span>
                           )}
+                          {!isStaff && weeklyHorizon[selectedDayIdx].isFuture && weeklyHorizon[selectedDayIdx].hasSession && weeklyHorizon[selectedDayIdx].scheduledTitle && weeklyHorizon[selectedDayIdx].focusLabel && (
+                            <span className="block text-[11px] text-cyan-300/80 truncate">
+                              {weeklyHorizon[selectedDayIdx].scheduledTitle}
+                            </span>
+                          )}
                         </div>
                         <button onClick={() => setSelectedDayIdx(null)} className="text-white/40 hover:text-white px-2 shrink-0">✕</button>
+                      </div>
+                    )}
+
+                    {nextUpcomingDay && (
+                      <div className="mt-3 px-4 py-3 rounded-2xl bg-cyan-950/25 border border-cyan-500/25 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+                            {nextUpcomingDay.isTomorrow
+                              ? '📅 Mañana te toca'
+                              : `📅 Próximo (${new Date(`${nextUpcomingDay.dateStr}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'short' })})`}
+                          </p>
+                          <p className="text-xs font-black uppercase italic text-white truncate">
+                            {nextUpcomingDay.title}
+                            {nextUpcomingDay.focus && !nextUpcomingDay.title.toLowerCase().includes(nextUpcomingDay.focus.toLowerCase().split(' · ')[0])
+                              ? ` · ${nextUpcomingDay.focus}`
+                              : ''}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-bold text-white/50 shrink-0">
+                          🔒 Se desbloquea ese día
+                        </span>
                       </div>
                     )}
                  </section>
@@ -780,12 +850,44 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                 <span className="text-[11px] text-white/40 font-semibold">Toca "Comenzar" para registrar pesos</span>
                             </div>
 
+                            {(() => {
+                              const warmup = getWorkoutWarmup(currentWorkout);
+                              if (!hasActiveWarmup(warmup) || !warmup) return null;
+                              return (
+                                <div className="rounded-2xl bg-orange-950/25 border border-orange-500/30 p-3.5 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <p className="text-[11px] font-black uppercase tracking-wider text-orange-300">
+                                      🔥 Calentamiento: {warmup.mode || 'Activación libre'}
+                                    </p>
+                                    {warmup.durationMin ? (
+                                      <span className="text-[10px] font-black text-orange-200 bg-orange-500/20 px-2 py-0.5 rounded-lg">
+                                        {warmup.durationMin} min
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {warmup.notes && (
+                                    <p className="text-[11px] text-white/75 leading-relaxed">{warmup.notes}</p>
+                                  )}
+                                  {warmup.items && warmup.items.length > 0 && (
+                                    <ul className="text-[11px] text-white/70 space-y-0.5 pt-1">
+                                      {warmup.items.filter(it => it.name?.trim()).map((it, wIdx) => (
+                                        <li key={wIdx}>• <strong className="text-white/90">{it.name}</strong>{it.duration ? ` (${it.duration})` : ''}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              );
+                            })()}
+
                             <div className="divide-y divide-white/10">
                                 {(showAllPreview ? currentWorkout.exercises : currentWorkout.exercises.slice(0, 4)).map((ex, idx) => {
                                     const catalogMatch = storageService.getExercises().find(
                                       c => c.id === ex.exerciseId || c.name.toLowerCase() === (ex.name || '').toLowerCase()
                                     );
                                     const cueText = (ex.coachCue || '').trim() || (catalogMatch?.technique || '').trim();
+                                    const unitShort = formatLoadUnitShort(getBlockLoadUnit(ex));
+                                    const firstLoad = (ex.targetLoad || '').split(',')[0]?.trim() || '';
+                                    const showLoad = firstLoad && parseFloat(firstLoad) > 0;
                                     return (
                                     <div key={idx} className="py-3.5 flex items-start justify-between gap-4">
                                         <div className="flex items-start gap-3.5 min-w-0">
@@ -800,6 +902,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                                 </p>
                                                 <p className="text-xs text-white/60 mt-0.5 tabular-nums">
                                                     {ex.targetSets} series × {ex.targetReps} reps
+                                                    {showLoad ? ` · ${firstLoad} ${unitShort}` : ''}
                                                     {ex.targetRest ? ` · Descanso ${ex.targetRest}s` : ''}
                                                     {ex.method && ex.method !== 'standard' ? ` · ${METHOD_LABEL[ex.method] || ex.method}` : ''}
                                                 </p>
