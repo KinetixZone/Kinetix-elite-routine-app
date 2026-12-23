@@ -210,6 +210,7 @@ export interface WorkoutExercise {
     name: string; 
     targetReps: string; 
     targetLoad?: string; 
+    loadUnit?: LoadUnit;
     videoUrl?: string;
   };
   supersetChain?: { 
@@ -217,6 +218,7 @@ export interface WorkoutExercise {
     name: string; 
     targetReps: string; 
     targetLoad?: string;
+    loadUnit?: LoadUnit;
     videoUrl?: string;
   }[];
   ahapConfig?: { 

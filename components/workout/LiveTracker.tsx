@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Workout, ProgressState, WorkoutLog, WorkoutExercise, SessionFeedback } from '../../types/kinetix';
+import { Workout, ProgressState, WorkoutLog, WorkoutExercise, SessionFeedback, LoadUnit } from '../../types/kinetix';
 import { soundService } from '../../services/soundService';
 import { storageService } from '../../services/storageService';
 import { getYoutubeEmbedUrl } from '../../lib/youtube';
@@ -54,6 +54,7 @@ interface TrackingRow {
   exerciseId: string;
   globalIndex: number;
   videoUrl?: string;
+  loadUnit?: LoadUnit;
 }
 
 const generateTrackingRows = (ex: WorkoutExercise): TrackingRow[] => {
@@ -92,7 +93,8 @@ const generateTrackingRows = (ex: WorkoutExercise): TrackingRow[] => {
         exerciseName: ex.name, 
         exerciseId: ex.exerciseId, 
         globalIndex: counter++, 
-        videoUrl: ex.videoUrl 
+        videoUrl: ex.videoUrl,
+        loadUnit: ex.loadUnit
       });
       // Ejercicio B
       rows.push({ 
@@ -103,7 +105,8 @@ const generateTrackingRows = (ex: WorkoutExercise): TrackingRow[] => {
         exerciseName: ex.pair.name, 
         exerciseId: ex.pair.exerciseId, 
         globalIndex: counter++, 
-        videoUrl: ex.pair.videoUrl 
+        videoUrl: ex.pair.videoUrl,
+        loadUnit: ex.pair.loadUnit || 'kg'
       });
       // Ejercicios C, D, E... para Triserie o Serie Gigante
       if (ex.method === 'triserie' || ex.method === 'giant_set') {
@@ -118,7 +121,8 @@ const generateTrackingRows = (ex: WorkoutExercise): TrackingRow[] => {
             exerciseName: sub.name, 
             exerciseId: sub.exerciseId, 
             globalIndex: counter++, 
-            videoUrl: sub.videoUrl 
+            videoUrl: sub.videoUrl,
+            loadUnit: sub.loadUnit || 'kg'
           });
         });
       }
@@ -246,8 +250,13 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [warmupExpanded, setWarmupExpanded] = useState(true);
   const [cooldownDone, setCooldownDone] = useState(false);
   const [cooldownExpanded, setCooldownExpanded] = useState(true);
-  const getRowUnit = (ex: WorkoutExercise): 'kg' | 'lbs' | 'placas' => {
-    if (getBlockLoadUnit(ex) === 'placas') return 'placas';
+  const getRowBlockUnit = (ex: WorkoutExercise, row?: TrackingRow): LoadUnit => {
+    const u = row?.loadUnit;
+    if (u === 'kg' || u === 'lbs' || u === 'placas') return u;
+    return getBlockLoadUnit(ex);
+  };
+  const getRowUnit = (ex: WorkoutExercise, row?: TrackingRow): 'kg' | 'lbs' | 'placas' => {
+    if (getRowBlockUnit(ex, row) === 'placas') return 'placas';
     return displayUnit;
   };
   const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
@@ -652,8 +661,8 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
       const manualW = progress.performanceData[row.exerciseId]?.weights[row.globalIndex];
       const manualR = progress.performanceData[row.exerciseId]?.reps[row.globalIndex];
       const ghost = ghostMap[row.exerciseId];
-      const rowUnit = getRowUnit(ex);
-      const blockUnit = getBlockLoadUnit(ex);
+      const rowUnit = getRowUnit(ex, row);
+      const blockUnit = getRowBlockUnit(ex, row);
       const rawTarget = parseWeightValue(row.targetWeight);
       const baseTarget = ghost?.weight
         ? (blockUnit === 'placas' ? ghost.weight : ghost.weight)
@@ -786,11 +795,11 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     setRawInputs({});
     setProgress(p => {
       const ex = workout.exercises[exIdx];
-      const blockUnit = getBlockLoadUnit(ex);
-      const rowUnit = getRowUnit(ex);
       const nextPerf = { ...p.performanceData };
       let filledAny = false;
       rows.forEach(row => {
+        const blockUnit = getRowBlockUnit(ex, row);
+        const rowUnit = getRowUnit(ex, row);
         const g = ghostMap[row.exerciseId];
         const hasGhost = !!(g && (g.weight > 0 || g.reps > 0));
         const refVal = hasGhost ? g!.weight : parseWeightValue(row.targetWeight);
@@ -1520,12 +1529,12 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                           <div className="flex-1 grid grid-cols-2 gap-2 sm:gap-3 min-w-0">
                             <div className="min-w-0">
                               <div className="flex justify-between items-center gap-1 mb-0.5">
-                                <span className={`text-[9px] uppercase font-black ${getRowUnit(ex) === 'placas' ? 'text-amber-400' : 'text-white/50'}`}>
-                                  {formatLoadUnitLabel(getRowUnit(ex))}
+                                <span className={`text-[9px] uppercase font-black ${getRowUnit(ex, row) === 'placas' ? 'text-amber-400' : 'text-white/50'}`}>
+                                  {formatLoadUnitLabel(getRowUnit(ex, row))}
                                 </span>
                                 {(() => {
-                                  const rowUnit = getRowUnit(ex);
-                                  const blockUnit = getBlockLoadUnit(ex);
+                                  const rowUnit = getRowUnit(ex, row);
+                                  const blockUnit = getRowBlockUnit(ex, row);
                                   if (rowUnit === 'placas') return null;
                                   const enteredVal = progress.performanceData[row.exerciseId]?.weights[row.globalIndex];
                                   if (enteredVal && enteredVal > 0) {
@@ -1549,8 +1558,8 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                 enterKeyHint="next"
                                 disabled={touchLock}
                                 placeholder={(() => {
-                                  const rowUnit = getRowUnit(ex);
-                                  const blockUnit = getBlockLoadUnit(ex);
+                                  const rowUnit = getRowUnit(ex, row);
+                                  const blockUnit = getRowBlockUnit(ex, row);
                                   const refVal = rowGhost ? rowGhost.weight : parseWeightValue(row.targetWeight);
                                   if (!refVal) return '—';
                                   if (rowUnit === 'placas') return `${refVal}`;
@@ -1573,7 +1582,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                                   return v !== undefined && !isNaN(v) && v > 0 ? String(v) : '';
                                 })()} 
                                 onFocus={e => e.currentTarget.select()}
-                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'weights', e.target.value, getRowUnit(ex))}
+                                onChange={e => updateInput(row.exerciseId, row.globalIndex, 'weights', e.target.value, getRowUnit(ex, row))}
                                 onBlur={() => clearRawInput(row.exerciseId, row.globalIndex, 'weights')}
                               />
                             </div>

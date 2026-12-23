@@ -671,40 +671,78 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
 
         {/* MATRIZ DE RENDIMIENTO (STD / AHAP / BISERIE / TRISERIE / GIGANTE / DROPSET / TOPSET / RESTPAUSE) */}
         {(['standard', 'ahap', 'biserie', 'triserie', 'giant_set', 'dropset', 'topset_backoff', 'restpause', 'clusters'].includes(exercise.method || '')) && (() => {
-            const blockUnit = getBlockLoadUnit(exercise);
-            const unitLabel = formatLoadUnitLabel(blockUnit);
-            const unitShort = formatLoadUnitShort(blockUnit);
+            const isMultiEx = ['biserie', 'triserie', 'giant_set'].includes(exercise.method || '');
+            const unitA: LoadUnit = getBlockLoadUnit(exercise);
+            const unitB: LoadUnit = exercise.pair?.loadUnit || 'kg';
+            const getChainUnit = (sIdx: number): LoadUnit => exercise.supersetChain?.[sIdx]?.loadUnit || 'kg';
+            const renderUnitPills = (
+              active: LoadUnit,
+              onSelect: (u: LoadUnit) => void,
+              prefix?: string
+            ) => (
+              <div className="flex items-center gap-1.5">
+                {prefix && (
+                  <span className="text-[9px] font-black uppercase text-white/60">{prefix}:</span>
+                )}
+                <div className="inline-flex bg-black/80 p-0.5 rounded-xl border border-white/10">
+                  {(['kg', 'lbs', 'placas'] as LoadUnit[]).map(u => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => onSelect(u)}
+                      className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
+                        active === u
+                          ? u === 'lbs'
+                            ? 'bg-cyan-500 text-black'
+                            : u === 'placas'
+                            ? 'bg-amber-500 text-black'
+                            : 'bg-red-600 text-white'
+                          : 'text-white/45 hover:text-white'
+                      }`}
+                    >
+                      {u === 'placas' ? 'Placas' : u.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+            const anyPlacas =
+              unitA === 'placas' ||
+              (isMultiEx && !!exercise.pair && unitB === 'placas') ||
+              (['triserie', 'giant_set'].includes(exercise.method || '') && (exercise.supersetChain || []).some((_, idx) => getChainUnit(idx) === 'placas'));
             return (
             <div className="bg-black/40 p-6 rounded-[32px] border border-white/5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/5">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-white/5">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="text-[9px] font-black uppercase tracking-widest text-white/45">
-                      Unidad de carga del bloque:
+                      {isMultiEx ? 'Unidad por ejercicio:' : 'Unidad de carga:'}
                     </span>
-                    <div className="inline-flex bg-black/80 p-0.5 rounded-xl border border-white/10">
-                      {(['kg', 'lbs', 'placas'] as LoadUnit[]).map(u => (
-                        <button
-                          key={u}
-                          type="button"
-                          onClick={() => handleUpdate({ loadUnit: u })}
-                          className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
-                            blockUnit === u
-                              ? u === 'lbs'
-                                ? 'bg-cyan-500 text-black'
-                                : u === 'placas'
-                                ? 'bg-amber-500 text-black'
-                                : 'bg-red-600 text-white'
-                              : 'text-white/45 hover:text-white'
-                          }`}
-                        >
-                          {u === 'placas' ? 'Placas' : u.toUpperCase()}
-                        </button>
-                      ))}
-                    </div>
+                    {renderUnitPills(unitA, u => handleUpdate({ loadUnit: u }), isMultiEx ? 'A' : undefined)}
+                    {isMultiEx && exercise.pair && renderUnitPills(
+                      unitB,
+                      u => handleUpdate({ pair: { ...exercise.pair!, loadUnit: u } }),
+                      'B'
+                    )}
+                    {['triserie', 'giant_set'].includes(exercise.method || '') && (exercise.supersetChain || []).map((sub, sIdx) => {
+                      const letter = ['C', 'D', 'E', 'F', 'G'][sIdx] || `+${sIdx + 1}`;
+                      return (
+                        <React.Fragment key={sIdx}>
+                          {renderUnitPills(
+                            getChainUnit(sIdx),
+                            u => {
+                              const nextChain = [...(exercise.supersetChain || [])];
+                              nextChain[sIdx] = { ...nextChain[sIdx], loadUnit: u };
+                              handleUpdate({ supersetChain: nextChain });
+                            },
+                            letter
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
-                  {blockUnit === 'placas' && (
+                  {anyPlacas && (
                     <span className="text-[9px] font-bold text-amber-300/80">
-                      Número de placas / stack (sin conversión kg/lbs)
+                      Placas = stack fijo (sin conversión kg/lbs)
                     </span>
                   )}
                 </div>
@@ -720,7 +758,7 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                         className="px-3 py-1.5 rounded-xl bg-yellow-500/15 hover:bg-yellow-500 text-yellow-400 hover:text-black border border-yellow-500/30 text-[9px] font-black uppercase tracking-wider transition-all"
                         title="Copiar peso del Set 1 a todas las series de A"
                       >
-                        ⇄ Mismo Peso A ({(() => { const v = (exercise.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} {unitShort})
+                        ⇄ Mismo Peso A ({(() => { const v = (exercise.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} {formatLoadUnitShort(unitA)})
                       </button>
                       <button
                         type="button"
@@ -730,14 +768,14 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                       >
                         ⇄ Mismas Reps A
                       </button>
-                      {['biserie', 'triserie', 'giant_set'].includes(exercise.method || '') && exercise.pair && (
+                      {isMultiEx && exercise.pair && (
                         <>
                           <button
                             type="button"
                             onClick={() => applyFirstSetToAll('targetLoad', 'pair')}
                             className="px-3 py-1.5 rounded-xl bg-blue-500/15 hover:bg-blue-500 text-blue-300 hover:text-white border border-blue-500/30 text-[9px] font-black uppercase tracking-wider transition-all"
                           >
-                            ⇄ Mismo Peso B ({(() => { const v = (exercise.pair.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} {unitShort})
+                            ⇄ Mismo Peso B ({(() => { const v = (exercise.pair.targetLoad || '').split(',')[0]?.trim() || ''; return !v || isZeroOnly(v) ? '—' : v; })()} {formatLoadUnitShort(unitB)})
                           </button>
                           <button
                             type="button"
@@ -757,7 +795,7 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                             onClick={() => applyFirstSetToAll('targetLoad', 'chain', sIdx)}
                             className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500 text-indigo-300 hover:text-white border border-indigo-500/30 text-[9px] font-black uppercase tracking-wider transition-all"
                           >
-                            ⇄ Mismo Peso {letter}
+                            ⇄ Mismo Peso {letter} ({formatLoadUnitShort(getChainUnit(sIdx))})
                           </button>
                         );
                       })}
@@ -781,10 +819,10 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                 <div className="bg-[#121215] p-3 rounded-2xl border border-white/5 space-y-2.5">
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-1.5">
-                                            <span className="text-[7px] font-black text-yellow-500 uppercase">A-{unitLabel}</span>
+                                            <span className="text-[7px] font-black text-yellow-500 uppercase">A-{formatLoadUnitLabel(unitA)}</span>
                                             {(() => {
                                                 const w = (exercise.targetLoad || '').split(',')[i]?.trim() || '0';
-                                                const hint = getBlockEquivalenceHint(w, blockUnit);
+                                                const hint = getBlockEquivalenceHint(w, unitA);
                                                 return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                             })()}
                                         </div>
@@ -831,14 +869,14 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                 </div>
 
                                 {/* CARD BISERIE / TRISERIE / GIGANTE (B) */}
-                                {['biserie', 'triserie', 'giant_set'].includes(exercise.method || '') && exercise.pair && (
+                                {isMultiEx && exercise.pair && (
                                     <div className="bg-[#0A0A0C] p-3 rounded-2xl border border-blue-500/20 space-y-2.5 animate-in fade-in slide-in-from-top-2">
                                         <div className="flex items-center justify-between">
                                             <div className="flex items-center gap-1.5">
-                                                <span className="text-[7px] font-black text-blue-500 uppercase">B-{unitLabel}</span>
+                                                <span className="text-[7px] font-black text-blue-500 uppercase">B-{formatLoadUnitLabel(unitB)}</span>
                                                 {(() => {
                                                     const w = (exercise.pair.targetLoad || '').split(',')[i]?.trim() || '0';
-                                                    const hint = getBlockEquivalenceHint(w, blockUnit);
+                                                    const hint = getBlockEquivalenceHint(w, unitB);
                                                     return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                                 })()}
                                             </div>
@@ -876,14 +914,15 @@ export const ExerciseBlockEditor: React.FC<Props> = ({ exercise, onUpdate, avail
                                     const borderClass = sIdx === 0 ? 'border-indigo-500/20' : 'border-rose-500/20';
                                     const textClass = sIdx === 0 ? 'text-indigo-400' : 'text-rose-400';
                                     const chainKey = `c_kg_${sIdx}_${i}`;
+                                    const unitSub = getChainUnit(sIdx);
                                     return (
                                         <div key={sIdx} className={`bg-[#0A0A0C] p-3 rounded-2xl border ${borderClass} space-y-2.5 animate-in fade-in slide-in-from-top-2`}>
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-1.5">
-                                                    <span className={`text-[7px] font-black ${textClass} uppercase`}>{letter}-{unitLabel}</span>
+                                                    <span className={`text-[7px] font-black ${textClass} uppercase`}>{letter}-{formatLoadUnitLabel(unitSub)}</span>
                                                     {(() => {
                                                         const w = (sub.targetLoad || '').split(',')[i]?.trim() || '0';
-                                                        const hint = getBlockEquivalenceHint(w, blockUnit);
+                                                        const hint = getBlockEquivalenceHint(w, unitSub);
                                                         return hint ? <span className="text-[6px] font-mono text-white/40">{hint}</span> : null;
                                                     })()}
                                                 </div>
