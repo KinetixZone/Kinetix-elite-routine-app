@@ -5,7 +5,7 @@ import { storageService } from '../../services/storageService';
 import { getYoutubeEmbedUrl } from '../../lib/youtube';
 import { UnitConverterModal } from '../ui/UnitConverterModal';
 import { getWeightEquivalenceHint, WeightUnit } from '../../lib/units';
-import { getWorkoutWarmup, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitLabel, getBlockEquivalenceHint } from '../../lib/workoutMeta';
+import { getWorkoutWarmup, getWorkoutCooldown, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitLabel, getBlockEquivalenceHint } from '../../lib/workoutMeta';
 import { QuickNotes } from './QuickNotes';
 import { registerBackHandler } from '../../lib/backInterceptor';
 
@@ -241,8 +241,11 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const lastUnlockTapRef = useRef<number>(0);
   const [displayUnit, setDisplayUnit] = useState<WeightUnit>(user?.preferredUnit || 'kg');
   const workoutWarmup = useMemo(() => getWorkoutWarmup(workout), [workout]);
+  const workoutCooldown = useMemo(() => getWorkoutCooldown(workout), [workout]);
   const [warmupDone, setWarmupDone] = useState(false);
   const [warmupExpanded, setWarmupExpanded] = useState(true);
+  const [cooldownDone, setCooldownDone] = useState(false);
+  const [cooldownExpanded, setCooldownExpanded] = useState(true);
   const getRowUnit = (ex: WorkoutExercise): 'kg' | 'lbs' | 'placas' => {
     if (getBlockLoadUnit(ex) === 'placas') return 'placas';
     return displayUnit;
@@ -1803,6 +1806,89 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             </div>
           );
         })}
+
+        {hasActiveWarmup(workoutCooldown) && workoutCooldown && (
+          <div className={`rounded-[28px] border transition-all overflow-hidden ${cooldownDone ? 'bg-emerald-950/20 border-emerald-500/35' : 'bg-sky-950/20 border-sky-500/35'}`}>
+            <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setCooldownExpanded(v => !v)}
+                className="flex items-center gap-3 text-left min-w-0 flex-1"
+              >
+                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-lg shrink-0 ${cooldownDone ? 'bg-emerald-600 text-white' : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'}`}>
+                  {cooldownDone ? '✓' : '🧊'}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black uppercase tracking-wider text-sky-300">
+                    Enfriamiento: {workoutCooldown.mode || 'Vuelta a la calma'}
+                  </p>
+                  <p className="text-[11px] text-white/60">
+                    {workoutCooldown.durationMin ? `${workoutCooldown.durationMin} min` : 'Duración libre'}
+                    {workoutCooldown.items?.length ? ` · ${workoutCooldown.items.length} paso(s)` : ''}
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCooldownDone(v => !v);
+                  if (!cooldownDone) setCooldownExpanded(false);
+                }}
+                className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shrink-0 ${
+                  cooldownDone ? 'bg-emerald-600 text-white' : 'bg-sky-500 text-black hover:bg-sky-400'
+                }`}
+              >
+                {cooldownDone ? 'Hecho ✓' : 'Marcar listo'}
+              </button>
+            </div>
+            {cooldownExpanded && (
+              <div className="px-4 sm:px-5 pb-5 pt-1 border-t border-white/10 space-y-3">
+                {workoutCooldown.notes && (
+                  <p className="text-xs text-white/85 leading-relaxed whitespace-pre-line">{workoutCooldown.notes}</p>
+                )}
+                {workoutCooldown.videoUrl && (
+                  <div className="relative rounded-2xl overflow-hidden border border-white/10 aspect-video bg-black">
+                    <iframe
+                      src={getYoutubeEmbedUrl(workoutCooldown.videoUrl)}
+                      className="w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      title="Video enfriamiento"
+                    />
+                  </div>
+                )}
+                {workoutCooldown.items && workoutCooldown.items.length > 0 && (
+                  <div className="space-y-2.5">
+                    {workoutCooldown.items.filter(it => it.name?.trim()).map((it, cIdx) => (
+                      <div key={cIdx} className="bg-black/50 border border-white/10 rounded-2xl p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-black uppercase text-white">{it.name}</p>
+                          {it.duration && (
+                            <span className="text-[10px] font-bold text-sky-300 bg-sky-500/15 px-2 py-0.5 rounded-lg shrink-0">
+                              {it.duration}
+                            </span>
+                          )}
+                        </div>
+                        {it.notes && <p className="text-[11px] text-white/65 leading-relaxed">{it.notes}</p>}
+                        {it.videoUrl && (
+                          <div className="relative rounded-xl overflow-hidden border border-white/10 aspect-video bg-black">
+                            <iframe
+                              src={getYoutubeEmbedUrl(it.videoUrl)}
+                              className="w-full h-full"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                              title={it.name}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* MARCA DE AGUA Y PROTECCIÓN DE PROPIEDAD INTELECTUAL VISIBLE */}
         <div className="bg-[#0A0A0D] border border-white/10 rounded-2xl p-4 text-center space-y-1 select-none pointer-events-none">

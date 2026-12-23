@@ -231,6 +231,7 @@ export interface WorkoutExercise {
   _tplTags?: string[];
   _tplDuration?: number;
   _tplWarmup?: WarmupConfig;
+  _tplCooldown?: WarmupConfig;
 }
 
 export interface Workout {
@@ -248,6 +249,7 @@ export interface Workout {
   tags?: string[];
   estimatedDurationMin?: number;
   warmup?: WarmupConfig;
+  cooldown?: WarmupConfig;
 }
 
 export interface ProgressState {

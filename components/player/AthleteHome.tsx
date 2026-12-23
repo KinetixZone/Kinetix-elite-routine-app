@@ -6,7 +6,7 @@ import { storageService } from '../../services/storageService';
 import { EXERCISES_DB } from '../../constants/exercises';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import { registerBackHandler } from '../../lib/backInterceptor';
-import { getWorkoutWarmup, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitShort, inferMuscleFocusFromTitle, getFocusTip } from '../../lib/workoutMeta';
+import { getWorkoutWarmup, getWorkoutCooldown, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitShort, inferMuscleFocusFromTitle, getFocusTip } from '../../lib/workoutMeta';
 
 interface Props {
   user: User;
@@ -924,6 +924,35 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                   : `▼ Ver ${currentWorkout.exercises.length - 4} ejercicio(s) más (Total ${currentWorkout.exercises.length})`}
                               </button>
                             )}
+
+                            {(() => {
+                              const cooldown = getWorkoutCooldown(currentWorkout);
+                              if (!hasActiveWarmup(cooldown) || !cooldown) return null;
+                              return (
+                                <div className="rounded-2xl bg-sky-950/25 border border-sky-500/30 p-3.5 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <p className="text-[11px] font-black uppercase tracking-wider text-sky-300">
+                                      🧊 Enfriamiento: {cooldown.mode || 'Vuelta a la calma'}
+                                    </p>
+                                    {cooldown.durationMin ? (
+                                      <span className="text-[10px] font-black text-sky-200 bg-sky-500/20 px-2 py-0.5 rounded-lg">
+                                        {cooldown.durationMin} min
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {cooldown.notes && (
+                                    <p className="text-[11px] text-white/75 leading-relaxed">{cooldown.notes}</p>
+                                  )}
+                                  {cooldown.items && cooldown.items.length > 0 && (
+                                    <ul className="text-[11px] text-white/70 space-y-0.5 pt-1">
+                                      {cooldown.items.filter(it => it.name?.trim()).map((it, cIdx) => (
+                                        <li key={cIdx}>• <strong className="text-white/90">{it.name}</strong>{it.duration ? ` (${it.duration})` : ''}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              );
+                            })()}
                         </div>
                     </div>
                  )}

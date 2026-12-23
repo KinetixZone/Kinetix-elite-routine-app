@@ -4,7 +4,7 @@ import { storageService } from '../../services/storageService';
 import { calendarService } from '../../services/calendarService';
 import { ExerciseBlockEditor } from './ExerciseBlockEditor';
 import { WarmupEditor } from './WarmupEditor';
-import { getWorkoutWarmup, packWarmupIntoExercises } from '../../lib/workoutMeta';
+import { getWorkoutWarmup, packWarmupIntoExercises, getWorkoutCooldown, packCooldownIntoExercises } from '../../lib/workoutMeta';
 import { ExerciseLibrary } from '../admin/ExerciseLibrary';
 import { exportWorkoutsToCSV, downloadWorkoutsTemplateCSV, parseWorkoutsFromCSV, exportWorkoutsToXML } from '../../lib/csvExport';
 import { registerBackHandler } from '../../lib/backInterceptor';
@@ -296,6 +296,7 @@ export const WorkoutManager: React.FC = () => {
         return copy;
       });
       prepared.exercises = packWarmupIntoExercises(prepared.exercises, prepared.warmup);
+      prepared.exercises = packCooldownIntoExercises(prepared.exercises, prepared.cooldown);
     }
     return prepared;
   };
@@ -1778,6 +1779,18 @@ export const WorkoutManager: React.FC = () => {
                        </div>
                    )}
                </div>
+
+               <WarmupEditor
+                 variant="cooldown"
+                 warmup={getWorkoutCooldown(editingTemplate)}
+                 availableExercises={libraryExercises}
+                 onChange={nextCooldown =>
+                   updateEditingWithUndo({
+                     ...editingTemplate,
+                     cooldown: nextCooldown
+                   })
+                 }
+               />
 
                <button onClick={handleSaveTemplate} className="w-full py-6 bg-emerald-600 hover:bg-emerald-500 rounded-[28px] text-xs font-black uppercase tracking-[0.4em] text-white shadow-xl transition-all">
                  GUARDAR RUTINA MASTER

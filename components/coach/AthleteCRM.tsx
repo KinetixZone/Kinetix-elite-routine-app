@@ -5,7 +5,7 @@ import { calendarService } from '../../services/calendarService';
 import { aiService, COACH_QUICK_NOTES } from '../../services/aiService';
 import { ExerciseBlockEditor } from './ExerciseBlockEditor';
 import { WarmupEditor } from './WarmupEditor';
-import { getWorkoutWarmup, packWarmupIntoExercises } from '../../lib/workoutMeta';
+import { getWorkoutWarmup, packWarmupIntoExercises, getWorkoutCooldown, packCooldownIntoExercises } from '../../lib/workoutMeta';
 import { exportAthletesToCSV, exportAthletesToXML, downloadAthletesTemplateCSV, parseAthletesFromFile, ParsedAthleteImport } from '../../lib/csvExport';
 import { registerBackHandler } from '../../lib/backInterceptor';
 
@@ -2175,9 +2175,12 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                         onClick={async () => {
                           const isolatedToSave: Workout = {
                             ...editingInstance,
-                            exercises: packWarmupIntoExercises(
-                              editingInstance.exercises || [],
-                              getWorkoutWarmup(editingInstance)
+                            exercises: packCooldownIntoExercises(
+                              packWarmupIntoExercises(
+                                editingInstance.exercises || [],
+                                getWorkoutWarmup(editingInstance)
+                              ),
+                              getWorkoutCooldown(editingInstance)
                             ),
                             isTemplate: false,
                             assignedTo: selectedAthlete!.id
@@ -2343,6 +2346,18 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                         </select>
                       </div>
                   </div>
+
+                  <WarmupEditor
+                    variant="cooldown"
+                    warmup={getWorkoutCooldown(editingInstance)}
+                    availableExercises={storageService.getExercises()}
+                    onChange={nextCooldown =>
+                      updateEditingInstanceWithUndo({
+                        ...editingInstance,
+                        cooldown: nextCooldown
+                      })
+                    }
+                  />
               </div>
           </div>
       )}

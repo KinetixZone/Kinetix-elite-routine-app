@@ -40,6 +40,39 @@ export const WARMUP_PRESETS: Array<{ label: string; mode: string; durationMin: n
   }
 ];
 
+export const COOLDOWN_PRESETS: Array<{ label: string; mode: string; durationMin: number; notes: string }> = [
+  {
+    label: 'Estiramiento Estático',
+    mode: 'Estiramiento estático',
+    durationMin: 6,
+    notes: 'Mantén cada estiramiento 30-45 segundos respirando profundo y sin rebotes.'
+  },
+  {
+    label: 'Caminata Suave',
+    mode: 'Caminata suave en corredora',
+    durationMin: 5,
+    notes: 'Ritmo cómodo y plano (0% inclinación) para bajar pulsaciones gradualmente.'
+  },
+  {
+    label: 'Respiración / Vuelta a la calma',
+    mode: 'Respiración y descompresión',
+    durationMin: 4,
+    notes: 'Inhala 4s, exhala 6-8s relajando hombros y espalda baja.'
+  },
+  {
+    label: 'Foam Roller / Liberación',
+    mode: 'Foam roller / liberación miofascial',
+    durationMin: 6,
+    notes: 'Pasadas lentas sobre cuádriceps, glúteos, isquios y espalda alta.'
+  },
+  {
+    label: 'Libre / Coach',
+    mode: 'Enfriamiento libre',
+    durationMin: 5,
+    notes: ''
+  }
+];
+
 export const hasActiveWarmup = (w?: WarmupConfig | null): boolean => {
   if (!w) return false;
   if (w.enabled === false) return false;
@@ -77,6 +110,37 @@ export const packWarmupIntoExercises = (
     if (ex._tplWarmup !== undefined) {
       const copy: WorkoutExercise = { ...ex };
       delete copy._tplWarmup;
+      return copy;
+    }
+    return ex;
+  });
+};
+
+export const getWorkoutCooldown = (workout?: Partial<Workout> | null): WarmupConfig | undefined => {
+  if (!workout) return undefined;
+  const raw = workout.cooldown ?? workout.exercises?.[0]?._tplCooldown;
+  return raw ? raw : undefined;
+};
+
+export const packCooldownIntoExercises = (
+  exercises: WorkoutExercise[],
+  cooldown?: WarmupConfig
+): WorkoutExercise[] => {
+  if (!Array.isArray(exercises) || exercises.length === 0) return exercises;
+  const cleanCooldown = hasActiveWarmup(cooldown) ? cooldown : undefined;
+  return exercises.map((ex, idx) => {
+    if (idx === 0) {
+      const next: WorkoutExercise = { ...ex };
+      if (cleanCooldown) {
+        next._tplCooldown = cleanCooldown;
+      } else {
+        delete next._tplCooldown;
+      }
+      return next;
+    }
+    if (ex._tplCooldown !== undefined) {
+      const copy: WorkoutExercise = { ...ex };
+      delete copy._tplCooldown;
       return copy;
     }
     return ex;
