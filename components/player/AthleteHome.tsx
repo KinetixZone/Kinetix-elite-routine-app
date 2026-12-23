@@ -6,7 +6,7 @@ import { storageService } from '../../services/storageService';
 import { EXERCISES_DB } from '../../constants/exercises';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import { registerBackHandler } from '../../lib/backInterceptor';
-import { getWorkoutWarmup, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitShort, inferMuscleFocusFromTitle } from '../../lib/workoutMeta';
+import { getWorkoutWarmup, hasActiveWarmup, getBlockLoadUnit, formatLoadUnitShort, inferMuscleFocusFromTitle, getFocusTip } from '../../lib/workoutMeta';
 
 interface Props {
   user: User;
@@ -340,6 +340,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           : isPast && dayLogs.length > 0;
         const focusLabel = isPast
           ? (tpl ? getWorkoutMuscleFocus(tpl) : dayLogs.length > 0 ? getWorkoutMuscleFocus(undefined, dayLogs.map(l => l.exerciseId)) : '')
+          : tpl && isFuture
+          ? getWorkoutMuscleFocus(tpl)
           : futurePreview
           ? (inferMuscleFocusFromTitle(futurePreview.title) || (futurePreview.type === 'rest' ? 'Descanso' : ''))
           : '';
@@ -621,28 +623,19 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
 
                     {selectedDayIdx !== null && !weeklyHorizon[selectedDayIdx]?.isToday && (
                       <div className="mt-3 p-3.5 rounded-2xl bg-black/70 border border-white/10 text-xs text-white/80 flex items-center justify-between gap-3">
-                        <div className="min-w-0 space-y-0.5">
-                          <span className="block">
+                        <div className="min-w-0 space-y-1">
+                          <span className="block font-bold text-white/95">
                             {weeklyHorizon[selectedDayIdx].isDone
                               ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Entrenaste ${weeklyHorizon[selectedDayIdx].focusLabel || 'tu sesión'} · Sesión archivada.`
                               : weeklyHorizon[selectedDayIdx].isPast
                               ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Día de descanso / sin registro.`
-                              : isStaff
-                              ? weeklyHorizon[selectedDayIdx].hasSession
-                                ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 📋 ${weeklyHorizon[selectedDayIdx].scheduledTitle || 'Rutina programada'} (${weeklyHorizon[selectedDayIdx].exerciseCount} ejercicios)`
-                                : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Sin rutina programada.`
                               : weeklyHorizon[selectedDayIdx].hasSession
-                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Próximo entrenamiento → ${weeklyHorizon[selectedDayIdx].focusLabel || weeklyHorizon[selectedDayIdx].scheduledTitle || 'Sesión programada'} 🔒 (se abre ese día)`
-                              : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: 🔒 Día futuro sin rutina asignada aún.`}
+                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Te toca ${weeklyHorizon[selectedDayIdx].focusLabel || weeklyHorizon[selectedDayIdx].scheduledTitle || 'Sesión programada'} 🔒`
+                              : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Sin rutina programada aún.`}
                           </span>
-                          {isStaff && weeklyHorizon[selectedDayIdx].isFuture && weeklyHorizon[selectedDayIdx].exercisePreview && (
-                            <span className="block text-[11px] text-cyan-300/80 truncate">
-                              {weeklyHorizon[selectedDayIdx].exercisePreview}
-                            </span>
-                          )}
-                          {!isStaff && weeklyHorizon[selectedDayIdx].isFuture && weeklyHorizon[selectedDayIdx].hasSession && weeklyHorizon[selectedDayIdx].scheduledTitle && weeklyHorizon[selectedDayIdx].focusLabel && (
-                            <span className="block text-[11px] text-cyan-300/80 truncate">
-                              {weeklyHorizon[selectedDayIdx].scheduledTitle}
+                          {weeklyHorizon[selectedDayIdx].isFuture && weeklyHorizon[selectedDayIdx].hasSession && (
+                            <span className="block text-[11px] text-cyan-300/90 leading-snug">
+                              {getFocusTip(weeklyHorizon[selectedDayIdx].focusLabel, weeklyHorizon[selectedDayIdx].scheduledTitle)}
                             </span>
                           )}
                         </div>
@@ -652,21 +645,21 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
 
                     {nextUpcomingDay && (
                       <div className="mt-3 px-4 py-3 rounded-2xl bg-cyan-950/25 border border-cyan-500/25 flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-0.5">
                           <p className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
                             {nextUpcomingDay.isTomorrow
                               ? '📅 Mañana te toca'
                               : `📅 Próximo (${new Date(`${nextUpcomingDay.dateStr}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'short' })})`}
                           </p>
-                          <p className="text-xs font-black uppercase italic text-white truncate">
-                            {nextUpcomingDay.title}
-                            {nextUpcomingDay.focus && !nextUpcomingDay.title.toLowerCase().includes(nextUpcomingDay.focus.toLowerCase().split(' · ')[0])
-                              ? ` · ${nextUpcomingDay.focus}`
-                              : ''}
+                          <p className="text-xs font-black uppercase italic text-white">
+                            {nextUpcomingDay.focus || nextUpcomingDay.title}
+                          </p>
+                          <p className="text-[11px] text-white/70 leading-snug">
+                            {getFocusTip(nextUpcomingDay.focus, nextUpcomingDay.title)}
                           </p>
                         </div>
                         <span className="text-[10px] font-bold text-white/50 shrink-0">
-                          🔒 Se desbloquea ese día
+                          🔒 Se abre ese día
                         </span>
                       </div>
                     )}

@@ -124,3 +124,29 @@ export const inferMuscleFocusFromTitle = (title: string): string => {
   if (/movilidad|mobility|recovery|descanso|estiramiento/.test(t)) hits.push('Movilidad / Recuperación');
   return hits.length > 0 ? hits.slice(0, 3).join(' · ') : '';
 };
+
+export const getFocusTip = (focusLabel: string, title = ''): string => {
+  const s = `${focusLabel} ${title}`.toLowerCase();
+  if (/pierna|glúteo|gluteo|femoral|isquio|lower|tren inferior|sentadilla/.test(s)) {
+    return '👟 Lleva zapatos planos o de suela firme para mayor estabilidad.';
+  }
+  if (/pecho|push|empuje|pectoral/.test(s)) {
+    return '🔥 Calienta bien hombros y muñecas antes de empezar.';
+  }
+  if (/espalda|pull|jalón|jalon|remo|dorsal/.test(s)) {
+    return '🧤 Si manejas cargas altas, lleva straps o magnesio.';
+  }
+  if (/hombro|shoulder|deltoid/.test(s)) {
+    return '🔥 Prioriza movilidad de hombro y banda ligera al iniciar.';
+  }
+  if (/full\s*body|cuerpo completo|funcional|hiit|cardio|metcon|acondicion/.test(s)) {
+    return '👟 Lleva tenis cómodos, toalla y suficiente agua.';
+  }
+  if (/movilidad|mobility|recovery|descanso|estiramiento/.test(s)) {
+    return '🧘 Usa ropa cómoda; el enfoque será soltar y recuperar.';
+  }
+  if (/brazo|bícep|bicep|trícep|tricep/.test(s)) {
+    return '💧 Hidrátate bien y controla cada repetición.';
+  }
+  return '💧 Descansa bien, hidrátate y ven listo para entrenar.';
+};
