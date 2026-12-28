@@ -2195,7 +2195,9 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                               allDay: true, 
                               coachId: 'jorge', 
                               athleteIds: [selectedAthlete!.id], 
-                              workoutTemplateId: isolatedToSave.id, 
+                              workoutTemplateId: (!isolatedToSave.exercises.length && isolatedToSave.location === 'Kinetix Functional Zone')
+                                ? undefined
+                                : isolatedToSave.id,
                               location: isolatedToSave.location 
                           });
                           setCalendarTrigger(prev => prev + 1);
@@ -2212,6 +2214,14 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
               </div>
 
               <div className="flex-1 overflow-y-auto custom-scrollbar space-y-6 pb-20">
+                  {editingInstance.location === 'Kinetix Functional Zone' && editingInstance.exercises.length === 0 && (
+                    <div className="p-4 rounded-3xl bg-amber-950/35 border border-amber-500/40 text-xs text-amber-100 leading-relaxed">
+                      <strong className="text-amber-300 block uppercase tracking-wide text-[11px] mb-0.5">
+                        📍 Día Presencial en Kinetix Functional Zone (Sin ejercicios requeridos)
+                      </strong>
+                      Puedes dejarlo así (solo el aviso presencial para el atleta), cambiar el título, eliminarlo desde el botón superior, o agregar ejercicios abajo si deseas convertir este día en rutina.
+                    </div>
+                  )}
                   <div onClick={() => updateEditingInstanceWithUndo({...editingInstance, location: editingInstance.location ? undefined : 'Kinetix Functional Zone'})} className={`p-4 rounded-3xl border flex items-center justify-between cursor-pointer transition-all ${editingInstance.location ? 'bg-red-600/10 border-red-600' : 'bg-white/5 border-white/5'}`}>
                       <div>
                         <p className="text-xs font-black uppercase">

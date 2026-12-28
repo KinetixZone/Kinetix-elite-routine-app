@@ -1044,6 +1044,32 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                                         · B: {pairSummary.text}
                                                       </span>
                                                     )}
+                                                    {ex.supersetChain && ex.supersetChain.map((sub, sIdx) => {
+                                                      const sUnit = sub.loadUnit === 'lbs' || sub.loadUnit === 'placas' ? sub.loadUnit : 'kg';
+                                                      const sRaw = (sub.targetLoad || '').split(',')[0]?.trim().replace(/,/g, '.') || '';
+                                                      const sVal = parseFloat(sRaw);
+                                                      if (isNaN(sVal) || sVal <= 0) return null;
+                                                      const sDisp = sUnit === 'placas' ? 'placas' : previewUnitMode === 'coach' ? sUnit : previewUnitMode;
+                                                      const sNum = sUnit === 'placas' || sDisp === sUnit
+                                                        ? sVal
+                                                        : sDisp === 'lbs'
+                                                        ? Math.round(sVal * 2.20462 * 10) / 10
+                                                        : Math.round((sVal / 2.20462) * 10) / 10;
+                                                      const sEq = sUnit === 'placas'
+                                                        ? ''
+                                                        : sDisp === 'lbs'
+                                                        ? ` ≈ ${Math.round((sNum / 2.20462) * 10) / 10} kg`
+                                                        : ` ≈ ${Math.round(sNum * 2.20462 * 10) / 10} lbs`;
+                                                      const letter = String.fromCharCode(67 + sIdx);
+                                                      return (
+                                                        <span
+                                                          key={sIdx}
+                                                          className={`font-bold ${sDisp === 'placas' ? 'text-amber-300' : sDisp === 'lbs' ? 'text-cyan-300' : 'text-red-300'}`}
+                                                        >
+                                                          · {letter}: {sNum} {formatLoadUnitShort(sDisp)}{sEq}
+                                                        </span>
+                                                      );
+                                                    })}
                                                     {ex.targetRest ? <span>· Descanso {ex.targetRest}s</span> : null}
                                                     {ex.method && ex.method !== 'standard' ? <span>· {METHOD_LABEL[ex.method] || ex.method}</span> : null}
                                                 </p>

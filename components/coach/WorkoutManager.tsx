@@ -417,8 +417,13 @@ export const WorkoutManager: React.FC = () => {
   };
 
   const countConflictsForSelection = (): number => {
-    if (selectedAthleteIds.length === 0 || (!projConfig.useCalendar && view === 'assign')) return 0;
+    if (selectedAthleteIds.length === 0) return 0;
     const events = calendarService.getEvents();
+    if (!projConfig.useCalendar && (view === 'assign' || view === 'kinetix')) {
+      return selectedAthleteIds.filter(aid =>
+        events.some(ev => ev.type === 'workout' && ev.start.startsWith(projConfig.startDate) && ev.athleteIds.includes(aid))
+      ).length;
+    }
     const s = new Date(`${projConfig.startDate}T12:00:00`);
     const e = new Date(`${projConfig.endDate}T12:00:00`);
     if (isNaN(s.getTime()) || isNaN(e.getTime()) || e < s) return 0;
@@ -1329,9 +1334,9 @@ export const WorkoutManager: React.FC = () => {
                    </button>
                    <button
                      type="button"
-                     onClick={() => setProjConfig(p => ({ ...p, useCalendar: false }))}
+                     onClick={() => setProjConfig(p => ({ ...p, useCalendar: false, endDate: p.startDate }))}
                      className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                       !projConfig.useCalendar ? (view === 'kinetix' ? 'bg-amber-400 text-black' : 'bg-amber-400 text-black') : 'text-white/55 hover:text-white'
+                       !projConfig.useCalendar ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
                      }`}
                    >
                      ⚡ Solo 1 Día
