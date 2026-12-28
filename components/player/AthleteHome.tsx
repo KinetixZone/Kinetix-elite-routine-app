@@ -247,15 +247,15 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
   const todayKinetixEvent = useMemo(() => {
     const todayIso = storageService.getServerTodayIsoSync();
     const matchingIds = storageService.getMatchingUserIds(user);
-    return calendarService.getEvents().find(e => {
-      if (e.type !== 'workout') return false;
-      if (!String(e.start || '').startsWith(todayIso)) return false;
-      if (!e.athleteIds.some(aid => matchingIds.includes(aid))) return false;
-      const isVenue = String(e.location || '').toLowerCase().includes('kinetix');
-      const isTitleKinetix = !e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || '');
-      return isVenue || isTitleKinetix;
-    }) || null;
+    const todayEvents = calendarService.getEvents().filter(e =>
+      e.type === 'workout' &&
+      String(e.start || '').startsWith(todayIso) &&
+      e.athleteIds.some(aid => matchingIds.includes(aid)) &&
+      (String(e.location || '').toLowerCase().includes('kinetix') || (!e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || '')))
+    );
+    return todayEvents.find(e => !e.workoutTemplateId) || todayEvents[0] || null;
   }, [user, cloudSyncTick]);
+  const isTodayKinetixOnly = Boolean(todayKinetixEvent && !todayKinetixEvent.workoutTemplateId);
 
   const todaySummary = useMemo(() => {
       const todayStr = storageService.getServerTodayIsoSync();
@@ -363,7 +363,10 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
               return String(e.location || '').toLowerCase().includes('kinetix') || (!e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || ''));
             })
           : undefined;
-        const focusLabel = isPast
+        const kinetixOnlyDay = Boolean(kinetixDayEvt && !kinetixDayEvt.workoutTemplateId);
+        const focusLabel = kinetixOnlyDay && (isToday || isPast || isStaff)
+          ? 'Presencial · Kinetix'
+          : isPast
           ? (tpl ? getWorkoutMuscleFocus(tpl) : kinetixDayEvt ? 'Presencial · Kinetix' : dayLogs.length > 0 ? getWorkoutMuscleFocus(undefined, dayLogs.map(l => l.exerciseId)) : '')
           : tpl && isFuture
           ? getWorkoutMuscleFocus(tpl)
@@ -372,7 +375,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           : futurePreview
           ? (inferMuscleFocusFromTitle(futurePreview.title) || (futurePreview.type === 'rest' ? 'Descanso' : ''))
           : '';
-        const exercisePreview = (isStaff && tpl?.exercises?.length)
+        const exercisePreview = (!kinetixOnlyDay && isStaff && tpl?.exercises?.length)
           ? tpl.exercises.slice(0, 4).map(ex => ex.name).join(' · ')
           : '';
         week.push({
@@ -383,8 +386,10 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           isFuture,
           isPast,
           hasSession: (isToday || (isStaff && isFuture)) ? !!(tplId || directTpl || kinetixDayEvt) : Boolean(futurePreview && futurePreview.type === 'workout'),
-          scheduledTitle: (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || kinetixDayEvt?.title || '') : (futurePreview?.title || ''),
-          exerciseCount: (isToday || isStaff) ? (tpl?.exercises?.length || 0) : 0,
+          scheduledTitle: kinetixOnlyDay && (isToday || isStaff)
+            ? (kinetixDayEvt?.title || 'Entrenamiento Presencial Kinetix')
+            : (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || kinetixDayEvt?.title || '') : (futurePreview?.title || ''),
+          exerciseCount: kinetixOnlyDay ? 0 : (isToday || isStaff) ? (tpl?.exercises?.length || 0) : 0,
           exercisePreview,
           isDone: hasLogs,
           focusLabel,
@@ -773,7 +778,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                             <p>Tu rutina de hoy ya quedó registrada y bloqueada para evitar descargas o copias externas. Si cerraste la sesión por error, únicamente tu Coach puede desbloquearla.</p>
                         </div>
                     </div>
-                 ) : isWorkoutEmpty && todayKinetixEvent ? (
+                 ) : (isTodayKinetixOnly || (isWorkoutEmpty && todayKinetixEvent)) ? (
                     <div className="bg-gradient-to-br from-amber-950/40 via-[#0F0F11] to-[#0F0F11] border border-amber-500/40 rounded-3xl p-8 text-center space-y-4">
                         <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-2xl">
                           📍

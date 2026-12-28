@@ -290,6 +290,18 @@ const App: React.FC = () => {
     const applyScheduledWorkout = async (sourceTemplates: Workout[]) => {
       const today = new Date(`${serverTodayIso}T12:00:00`);
       const scheduledWorkoutId = calendarService.getScheduledSession(today, matchingIds);
+      const hasKinetixOnlyToday = !scheduledWorkoutId && calendarService.getEvents().some(e =>
+        e.type === 'workout' &&
+        !e.workoutTemplateId &&
+        String(e.start || '').startsWith(serverTodayIso) &&
+        e.athleteIds.some(aid => matchingIds.includes(aid)) &&
+        (String(e.location || '').toLowerCase().includes('kinetix') || /kinetix|presencial|\bsede\b/i.test(e.title || ''))
+      );
+      if (hasKinetixOnlyToday) {
+        setCurrentWorkout(EMPTY_WORKOUT);
+        return;
+      }
+
       let resolvedWorkout: Workout | undefined;
 
       if (scheduledWorkoutId) {
@@ -322,11 +334,13 @@ const App: React.FC = () => {
     };
 
     let cloudApplied = false;
+    let latestTemplates: Workout[] = [];
     const [templates] = await Promise.all([
       storageService.getTemplates(athleteScope, {
         forceCloud: forceCloudSync || isOnline,
         onRevalidate: (fresh) => {
           cloudApplied = true;
+          latestTemplates = fresh;
           setAvailableTemplates(fresh);
           void applyScheduledWorkout(fresh);
         }
@@ -339,6 +353,9 @@ const App: React.FC = () => {
     if (!cloudApplied) {
       setAvailableTemplates(templates);
       await applyScheduledWorkout(templates);
+    } else {
+      // Volver a evaluar con el calendario recién sincronizado por si reemplazó una rutina por Día Kinetix
+      await applyScheduledWorkout(latestTemplates.length > 0 ? latestTemplates : templates);
     }
     computeCrmBadgeCount();
     if (typeof window !== 'undefined') {
