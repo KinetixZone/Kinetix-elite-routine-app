@@ -896,6 +896,12 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                         <div className="lg:col-span-5 bg-gradient-to-br from-[#141418] to-[#0A0A0D] border border-white/15 rounded-3xl p-6 md:p-8 space-y-6">
                             <div>
                                 <p className="text-xs font-black uppercase tracking-widest text-red-500 mb-1">Esto harás hoy</p>
+                                {(todayKinetixEvent || String(currentWorkout.location || '').toLowerCase().includes('kinetix')) && (
+                                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 mb-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-black uppercase tracking-wider">
+                                    <span>📍</span>
+                                    <span>Hoy entrenas en Kinetix Functional Zone</span>
+                                  </div>
+                                )}
                                 <h2 className="text-3xl md:text-4xl font-black uppercase italic tracking-tight text-white leading-tight">
                                     {currentWorkout.publicTitle || currentWorkout.name}
                                 </h2>
