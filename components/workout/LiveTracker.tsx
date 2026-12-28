@@ -259,6 +259,36 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     if (getRowBlockUnit(ex, row) === 'placas') return 'placas';
     return displayUnit;
   };
+  const switchDisplayUnit = (nextUnit: WeightUnit) => {
+    if (nextUnit === displayUnit) return;
+    const prevUnit = displayUnit;
+    setRawInputs({});
+    setDisplayUnit(nextUnit);
+    // Recalcular pesos ya escritos solo en ejercicios NO marcados como "placas"
+    const placasKeys = new Set<string>();
+    workout.exercises.forEach(ex => {
+      generateTrackingRows(ex).forEach(r => {
+        if (getRowBlockUnit(ex, r) === 'placas') {
+          placasKeys.add(`${r.exerciseId}:${r.globalIndex}`);
+        }
+      });
+    });
+    const factor = nextUnit === 'lbs' ? 2.20462 : 1 / 2.20462;
+    setProgress(p => {
+      const nextPerf: ProgressState['performanceData'] = { ...p.performanceData };
+      Object.keys(nextPerf).forEach(exId => {
+        const entry = nextPerf[exId];
+        if (!entry?.weights?.length) return;
+        const converted = entry.weights.map((w, idx) => {
+          if (w === undefined || isNaN(w) || w <= 0) return w;
+          if (placasKeys.has(`${exId}:${idx}`)) return w;
+          return prevUnit === nextUnit ? w : Math.round(w * factor * 10) / 10;
+        });
+        nextPerf[exId] = { ...entry, weights: converted };
+      });
+      return { ...p, performanceData: nextPerf };
+    });
+  };
   const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
   const [elapsed, setElapsed] = useState(0);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -1106,7 +1136,9 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
               <div className="hidden sm:flex flex-col bg-white/5 border border-white/10 px-3 py-1 rounded-xl text-center shrink-0">
                 <span className="text-[8px] font-black uppercase tracking-wider text-cyan-400">Tonelaje</span>
                 <span className="text-xs font-black text-white tabular-nums">
-                  {currentTonnage.toLocaleString()} KG
+                  {displayUnit === 'lbs'
+                    ? `${Math.round(currentTonnage * 2.20462).toLocaleString()} LBS`
+                    : `${currentTonnage.toLocaleString()} KG`}
                 </span>
               </div>
             )}
@@ -1116,14 +1148,14 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
             <div className="flex bg-black/70 p-0.5 rounded-xl border border-white/10">
               <button
                 type="button"
-                onClick={() => { setRawInputs({}); setDisplayUnit('kg'); }}
+                onClick={() => switchDisplayUnit('kg')}
                 className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${displayUnit === 'kg' ? 'bg-red-600 text-white' : 'text-white/50 hover:text-white'}`}
               >
                 KG
               </button>
               <button
                 type="button"
-                onClick={() => { setRawInputs({}); setDisplayUnit('lbs'); }}
+                onClick={() => switchDisplayUnit('lbs')}
                 className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${displayUnit === 'lbs' ? 'bg-cyan-500 text-black' : 'text-white/50 hover:text-white'}`}
               >
                 LBS

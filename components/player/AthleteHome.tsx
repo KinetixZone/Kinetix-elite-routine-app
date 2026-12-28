@@ -77,6 +77,9 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
   const [unitPref, setUnitPref] = useState<'kg' | 'lbs'>(user.preferredUnit || 'kg');
+  useEffect(() => {
+    setUnitPref(user.preferredUnit || 'kg');
+  }, [user.preferredUnit]);
   const prsList = useMemo<PRRecord[]>(
     () => storageService.getPRs(user.id),
     [user.id, activeTab, currentWorkout]
@@ -702,7 +705,9 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                 </p>
                                 {todaySummary.tonnage > 0 && (
                                   <p className="text-[9px] text-white/40 mt-0.5 tabular-nums">
-                                    Volumen: {todaySummary.tonnage.toLocaleString()} kg
+                                    Volumen: {unitPref === 'lbs'
+                                      ? `${Math.round(todaySummary.tonnage * 2.20462).toLocaleString()} lbs`
+                                      : `${todaySummary.tonnage.toLocaleString()} kg`}
                                   </p>
                                 )}
                             </div>
@@ -838,9 +843,15 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
 
                         {/* VISTA PREVIA CLARA DE LOS EJERCICIOS DE HOY */}
                         <div className="lg:col-span-7 bg-[#0F0F11] border border-white/10 rounded-3xl p-6 space-y-4">
-                            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                                <h3 className="text-sm font-black uppercase tracking-wider text-white">Plan de Ejercicios ({currentWorkout.exercises.length})</h3>
-                                <span className="text-[11px] text-white/40 font-semibold">Toca "Comenzar" para registrar pesos</span>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                                <div>
+                                  <h3 className="text-sm font-black uppercase tracking-wider text-white">Plan de Ejercicios ({currentWorkout.exercises.length})</h3>
+                                  <span className="text-[11px] text-white/40 font-semibold">Toca "Comenzar" para registrar pesos</span>
+                                </div>
+                                <div className="inline-flex bg-black p-0.5 rounded-xl border border-white/10 shrink-0" title="Cambiar vista entre KG y LBS">
+                                  <button type="button" onClick={() => togglePreferredUnit('kg')} className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${unitPref === 'kg' ? 'bg-red-600 text-white' : 'text-white/50 hover:text-white'}`}>KG</button>
+                                  <button type="button" onClick={() => togglePreferredUnit('lbs')} className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${unitPref === 'lbs' ? 'bg-cyan-500 text-black' : 'text-white/50 hover:text-white'}`}>LBS</button>
+                                </div>
                             </div>
 
                             {(() => {
@@ -878,9 +889,22 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                       c => c.id === ex.exerciseId || c.name.toLowerCase() === (ex.name || '').toLowerCase()
                                     );
                                     const cueText = (ex.coachCue || '').trim() || (catalogMatch?.technique || '').trim();
-                                    const unitShort = formatLoadUnitShort(getBlockLoadUnit(ex));
-                                    const firstLoad = (ex.targetLoad || '').split(',')[0]?.trim() || '';
-                                    const showLoad = firstLoad && parseFloat(firstLoad) > 0;
+                                    const blockUnit = getBlockLoadUnit(ex);
+                                    const firstRaw = (ex.targetLoad || '').split(',')[0]?.trim().replace(/,/g, '.') || '';
+                                    const parsedLoad = parseFloat(firstRaw);
+                                    const showLoad = !isNaN(parsedLoad) && parsedLoad > 0;
+                                    const displayUnit = blockUnit === 'placas' ? 'placas' : unitPref;
+                                    const unitShort = formatLoadUnitShort(displayUnit);
+                                    const convertedLoad = !showLoad
+                                      ? 0
+                                      : blockUnit === 'placas'
+                                      ? parsedLoad
+                                      : blockUnit === unitPref
+                                      ? parsedLoad
+                                      : unitPref === 'lbs'
+                                      ? Math.round(parsedLoad * 2.20462 * 10) / 10
+                                      : Math.round((parsedLoad / 2.20462) * 10) / 10;
+                                    const firstLoad = showLoad ? String(convertedLoad) : '';
                                     return (
                                     <div key={idx} className="py-3.5 flex items-start justify-between gap-4">
                                         <div className="flex items-start gap-3.5 min-w-0">
