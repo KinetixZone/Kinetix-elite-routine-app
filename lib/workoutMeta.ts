@@ -173,6 +173,7 @@ export const getBlockEquivalenceHint = (val: number | string, unit: LoadUnit): s
 
 export const inferMuscleFocusFromTitle = (title: string): string => {
   const t = (title || '').toLowerCase();
+  if (/kinetix|presencial|\bsede\b/.test(t)) return 'Presencial · Kinetix';
   const hits: string[] = [];
   if (/pecho|chest|push|empuje|press banca|pectoral/.test(t)) hits.push('Pecho');
   if (/espalda|back|pull|jalón|jalon|remo|dorsal/.test(t)) hits.push('Espalda');
@@ -191,6 +192,9 @@ export const inferMuscleFocusFromTitle = (title: string): string => {
 
 export const getFocusTip = (focusLabel: string, title = ''): string => {
   const s = `${focusLabel} ${title}`.toLowerCase();
+  if (/kinetix|presencial|\bsede\b/.test(s)) {
+    return '📍 Entrenas presencial en Kinetix Functional Zone con tu coach.';
+  }
   if (/pierna|glúteo|gluteo|femoral|isquio|lower|tren inferior|sentadilla/.test(s)) {
     return '👟 Lleva zapatos planos o de suela firme para mayor estabilidad.';
   }

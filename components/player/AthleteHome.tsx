@@ -243,6 +243,19 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
   const coachWhatsApp = "https://wa.me/525627303189";
   const isWorkoutEmpty = !currentWorkout || currentWorkout.id === 'empty-state' || currentWorkout.exercises.length === 0;
 
+  const todayKinetixEvent = useMemo(() => {
+    const todayIso = storageService.getServerTodayIsoSync();
+    const matchingIds = storageService.getMatchingUserIds(user);
+    return calendarService.getEvents().find(e => {
+      if (e.type !== 'workout') return false;
+      if (!String(e.start || '').startsWith(todayIso)) return false;
+      if (!e.athleteIds.some(aid => matchingIds.includes(aid))) return false;
+      const isVenue = String(e.location || '').toLowerCase().includes('kinetix');
+      const isTitleKinetix = !e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || '');
+      return isVenue || isTitleKinetix;
+    }) || null;
+  }, [user, cloudSyncTick]);
+
   const todaySummary = useMemo(() => {
       const todayStr = storageService.getServerTodayIsoSync();
       const todayLogs = storageService
@@ -341,10 +354,20 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
         const hasLogs = isToday
           ? completionStatus.isDone
           : isPast && dayLogs.length > 0;
+        const kinetixDayEvt = (isToday || isPast || isStaff)
+          ? calendarService.getEvents().find(e => {
+              if (e.type !== 'workout') return false;
+              if (!String(e.start || '').startsWith(dateStr)) return false;
+              if (!e.athleteIds.some(aid => matchingSet.has(aid))) return false;
+              return String(e.location || '').toLowerCase().includes('kinetix') || (!e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || ''));
+            })
+          : undefined;
         const focusLabel = isPast
-          ? (tpl ? getWorkoutMuscleFocus(tpl) : dayLogs.length > 0 ? getWorkoutMuscleFocus(undefined, dayLogs.map(l => l.exerciseId)) : '')
+          ? (tpl ? getWorkoutMuscleFocus(tpl) : kinetixDayEvt ? 'Presencial · Kinetix' : dayLogs.length > 0 ? getWorkoutMuscleFocus(undefined, dayLogs.map(l => l.exerciseId)) : '')
           : tpl && isFuture
           ? getWorkoutMuscleFocus(tpl)
+          : kinetixDayEvt && (isToday || (isStaff && isFuture))
+          ? 'Presencial · Kinetix'
           : futurePreview
           ? (inferMuscleFocusFromTitle(futurePreview.title) || (futurePreview.type === 'rest' ? 'Descanso' : ''))
           : '';
@@ -358,8 +381,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           isToday,
           isFuture,
           isPast,
-          hasSession: (isToday || (isStaff && isFuture)) ? !!(tplId || directTpl) : Boolean(futurePreview && futurePreview.type === 'workout'),
-          scheduledTitle: (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || '') : (futurePreview?.title || ''),
+          hasSession: (isToday || (isStaff && isFuture)) ? !!(tplId || directTpl || kinetixDayEvt) : Boolean(futurePreview && futurePreview.type === 'workout'),
+          scheduledTitle: (isToday || isStaff) ? (tpl?.publicTitle || tpl?.name || kinetixDayEvt?.title || '') : (futurePreview?.title || ''),
           exerciseCount: (isToday || isStaff) ? (tpl?.exercises?.length || 0) : 0,
           exercisePreview,
           isDone: hasLogs,
@@ -399,6 +422,20 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           isTomorrow: offset === 1,
           title: tpl.publicTitle || tpl.name,
           focus: getWorkoutMuscleFocus(tpl)
+        };
+      }
+      const kinetixEvt = calendarService.getEvents().find(e =>
+        e.type === 'workout' &&
+        String(e.start || '').startsWith(iso) &&
+        e.athleteIds.some(aid => matchingIds.includes(aid)) &&
+        (String(e.location || '').toLowerCase().includes('kinetix') || (!e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || '')))
+      );
+      if (kinetixEvt) {
+        return {
+          dateStr: iso,
+          isTomorrow: offset === 1,
+          title: kinetixEvt.title || 'Entrenamiento Presencial Kinetix',
+          focus: 'Presencial · Kinetix'
         };
       }
     }
@@ -733,6 +770,43 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                         <div className="bg-white/5 p-4 rounded-2xl border border-white/10 text-xs text-white/75 leading-relaxed space-y-1">
                             <strong className="text-white block">🛡️ Protección Metodológica · Lic. Jorge González</strong>
                             <p>Tu rutina de hoy ya quedó registrada y bloqueada para evitar descargas o copias externas. Si cerraste la sesión por error, únicamente tu Coach puede desbloquearla.</p>
+                        </div>
+                    </div>
+                 ) : isWorkoutEmpty && todayKinetixEvent ? (
+                    <div className="bg-gradient-to-br from-amber-950/40 via-[#0F0F11] to-[#0F0F11] border border-amber-500/40 rounded-3xl p-8 text-center space-y-4">
+                        <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-2xl">
+                          📍
+                        </div>
+                        <div className="space-y-2">
+                            <p className="text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">
+                              Presencial en Sede
+                            </p>
+                            <h2 className="text-2xl md:text-3xl font-black uppercase italic tracking-tight text-white">
+                              {todayKinetixEvent.title || 'Entrenamiento Presencial Kinetix'}
+                            </h2>
+                            <p className="text-xs text-white/75 max-w-md mx-auto leading-relaxed">
+                              Hoy te toca entrenar directo en <strong className="text-amber-300">Kinetix Functional Zone</strong> con tu coach. No necesitas cargar ni registrar ejercicios en la app hoy.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-2 pt-1">
+                          {isStaff && onBackToStaff ? (
+                            <button
+                              type="button"
+                              onClick={onBackToStaff}
+                              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-amber-400/20 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-500/40 rounded-2xl text-xs font-black uppercase tracking-wider transition-all"
+                            >
+                              ← Volver al Panel Coach
+                            </button>
+                          ) : (
+                            <a
+                              href={coachWhatsApp}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-amber-400/15 hover:bg-amber-400 text-amber-200 hover:text-black border border-amber-500/35 rounded-2xl text-xs font-black uppercase tracking-wider transition-all"
+                            >
+                              Confirmar / Escribir al Coach 📲
+                            </a>
+                          )}
                         </div>
                     </div>
                  ) : isWorkoutEmpty ? (

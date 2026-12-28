@@ -547,6 +547,104 @@ class CalendarService {
     this.pushEventsToCloud(pushed);
     return { success: true, added, message: 'Proyección exitosa' };
   }
+
+  async scheduleKinetixDaysAsync(
+    athleteIds: string[],
+    startStr: string,
+    endStr: string,
+    daysByAthlete: Record<string, number[]>,
+    defaultDays: number[],
+    options?: { title?: string; preserveExisting?: boolean; coachId?: string }
+  ): Promise<{ success: boolean; added: number; skipped: number; synced: boolean; error?: string }> {
+    const startDate = new Date(`${startStr}T12:00:00`);
+    const endDate = new Date(`${endStr}T12:00:00`);
+    if (!athleteIds.length || isNaN(startDate.getTime()) || isNaN(endDate.getTime()) || endDate < startDate) {
+      return { success: false, added: 0, skipped: 0, synced: false, error: 'Selecciona personas y fechas válidas.' };
+    }
+
+    let events = this.getEvents();
+    const pushed: CalendarEvent[] = [];
+    const replacedIds: string[] = [];
+    const isSingleDay = startStr === endStr;
+    const eventTitle = (options?.title || '').trim() || 'Entrenamiento Presencial Kinetix';
+    const coachId = options?.coachId || storageService.getUser()?.id || 'jorge';
+    let added = 0;
+    let skipped = 0;
+
+    for (const athleteId of athleteIds) {
+      const effectiveDays = isSingleDay
+        ? [startDate.getDay()]
+        : (daysByAthlete[athleteId] ?? defaultDays);
+      if (!effectiveDays.length) continue;
+      const daySet = new Set(effectiveDays);
+
+      const cursor = new Date(startDate);
+      let safety = 0;
+      while (cursor <= endDate && safety < 180) {
+        safety++;
+        if (daySet.has(cursor.getDay())) {
+          const dateStr = this.getLocalDateStr(cursor);
+          const existingSameDay = events.filter(
+            e => e.start.startsWith(dateStr) && e.athleteIds.includes(athleteId) && e.type === 'workout'
+          );
+
+          if (options?.preserveExisting && existingSameDay.length > 0) {
+            skipped++;
+            cursor.setDate(cursor.getDate() + 1);
+            continue;
+          }
+
+          const nextEvents: CalendarEvent[] = [];
+          for (const e of events) {
+            const sameDayAthlete = e.start.startsWith(dateStr) && e.athleteIds.includes(athleteId) && e.type === 'workout';
+            if (!sameDayAthlete) {
+              nextEvents.push(e);
+              continue;
+            }
+            if (e.athleteIds.length > 1) {
+              const detached = { ...e, athleteIds: e.athleteIds.filter(id => id !== athleteId) };
+              nextEvents.push(detached);
+              pushed.push(detached);
+            } else {
+              replacedIds.push(e.id);
+            }
+          }
+          events = nextEvents;
+
+          const newEvt: CalendarEvent = {
+            id: `kinetix-${athleteId}-${dateStr}`,
+            type: 'workout',
+            title: eventTitle,
+            start: `${dateStr}T12:00:00`,
+            end: `${dateStr}T13:00:00`,
+            allDay: true,
+            coachId,
+            athleteIds: [athleteId],
+            workoutTemplateId: undefined,
+            location: 'Kinetix Functional Zone'
+          };
+          events.push(newEvt);
+          pushed.push(newEvt);
+          added++;
+        }
+        cursor.setDate(cursor.getDate() + 1);
+      }
+    }
+
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));
+    const uniqueReplaced = Array.from(new Set(replacedIds.filter(id => !pushed.some(p => p.id === id))));
+    if (uniqueReplaced.length > 0) {
+      await this.deleteEventsFromCloudAsync(uniqueReplaced);
+    }
+    const cloud = pushed.length > 0 ? await this.pushEventsToCloudAsync(pushed) : { synced: true };
+    return {
+      success: true,
+      added,
+      skipped,
+      synced: cloud.synced,
+      error: cloud.error
+    };
+  }
 }
 
 export const calendarService = new CalendarService();

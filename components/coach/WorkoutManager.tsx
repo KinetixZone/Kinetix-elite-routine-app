@@ -10,7 +10,7 @@ import { exportWorkoutsToCSV, downloadWorkoutsTemplateCSV, parseWorkoutsFromCSV,
 import { registerBackHandler } from '../../lib/backInterceptor';
 
 export const WorkoutManager: React.FC = () => {
-  const [view, setView] = useState<'list' | 'editor' | 'assign' | 'meso' | 'library'>('list');
+  const [view, setView] = useState<'list' | 'editor' | 'assign' | 'meso' | 'library' | 'kinetix'>('list');
   const [templates, setTemplates] = useState<Workout[]>([]);
   const [libraryExercises, setLibraryExercises] = useState<Exercise[]>(() => storageService.getExercises());
   const [listUndoStack, setListUndoStack] = useState<Workout[][]>([]);
@@ -20,6 +20,7 @@ export const WorkoutManager: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [assignTarget, setAssignTarget] = useState<Workout | null>(null);
+  const [kinetixTitle, setKinetixTitle] = useState<string>('Entrenamiento Presencial Kinetix');
   const [athletes, setAthletes] = useState<User[]>([]);
   const [selectedAthleteIds, setSelectedAthleteIds] = useState<string[]>([]);
   const [exerciseCount, setExerciseCount] = useState<number>(0);
@@ -455,6 +456,63 @@ export const WorkoutManager: React.FC = () => {
     setView(targetView);
   };
 
+  const openKinetixScheduler = () => {
+    const today = getTodayStr();
+    setProjConfig(prev => ({
+      ...prev,
+      startDate: today,
+      endDate: getEndOfMonthIso(today),
+      durationPreset: 'month_end',
+      perAthleteDays: {},
+      useCalendar: true
+    }));
+    setKinetixTitle('Entrenamiento Presencial Kinetix');
+    setAssignTarget(null);
+    setView('kinetix');
+  };
+
+  const handleScheduleKinetixDays = async () => {
+    if (selectedAthleteIds.length === 0) {
+      setErrorMsg('Selecciona al menos una persona (atleta o coach).');
+      setTimeout(() => setErrorMsg(null), 3500);
+      return;
+    }
+    if (projConfig.useCalendar) {
+      const missingDays = selectedAthleteIds.some(id => getEffectiveDaysForPerson(id).length === 0);
+      if (missingDays) {
+        setErrorMsg('Selecciona al menos un día semanal (general o por persona).');
+        setTimeout(() => setErrorMsg(null), 3500);
+        return;
+      }
+    }
+    const effectiveEnd = projConfig.useCalendar ? projConfig.endDate : projConfig.startDate;
+    const res = await calendarService.scheduleKinetixDaysAsync(
+      selectedAthleteIds,
+      projConfig.startDate,
+      effectiveEnd,
+      projConfig.perAthleteDays,
+      projConfig.days,
+      {
+        title: kinetixTitle,
+        preserveExisting: projConfig.preserveExisting
+      }
+    );
+    await refreshData();
+    if (!res.success) {
+      setErrorMsg(res.error || 'No se pudieron agendar los días Kinetix.');
+      setTimeout(() => setErrorMsg(null), 5000);
+      return;
+    }
+    if (!res.synced && res.error) {
+      setErrorMsg(`Guardado local (${res.added} día(s)), pero falló nube Supabase: ${res.error}`);
+      setTimeout(() => setErrorMsg(null), 6500);
+    } else {
+      notify(`📍 Kinetix agendado: ${res.added} día(s) presencial(es) para ${selectedAthleteIds.length} persona(s)${res.skipped > 0 ? ` · ${res.skipped} día(s) respetados` : ''}.`);
+    }
+    setView('list');
+    setSelectedAthleteIds([]);
+  };
+
   const handleCreateMesocycle = async () => {
       if (!assignTarget || selectedAthleteIds.length === 0) {
           setErrorMsg("Selecciona al menos una persona (atleta o coach).");
@@ -649,7 +707,7 @@ export const WorkoutManager: React.FC = () => {
           <div>
              <p className="text-[10px] font-black text-red-600 uppercase tracking-[0.4em] mb-1">Control Total Coach & Dueña</p>
              <h1 className="text-3xl md:text-5xl font-black uppercase italic tracking-tighter text-white leading-tight">
-                {view === 'list' ? 'Gestor de Rutinas' : view === 'editor' ? (isViewOnly ? 'Modo Visualización' : 'Diseñador de Rutinas') : view === 'meso' ? 'Planificador de Mesociclos' : view === 'library' ? 'Biblioteca de Ejercicios' : 'Asignar Rutina'}
+                {view === 'list' ? 'Gestor de Rutinas' : view === 'editor' ? (isViewOnly ? 'Modo Visualización' : 'Diseñador de Rutinas') : view === 'meso' ? 'Planificador de Mesociclos' : view === 'library' ? 'Biblioteca de Ejercicios' : view === 'kinetix' ? 'Días en Kinetix' : 'Asignar Rutina'}
              </h1>
           </div>
           {view === 'list' && (
@@ -738,6 +796,14 @@ export const WorkoutManager: React.FC = () => {
                   className="bg-red-600/15 border border-red-500/40 text-red-300 hover:bg-red-600 hover:text-white px-4 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 min-h-[44px]"
                 >
                   <span>📚</span> Ejercicios ({exerciseCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={openKinetixScheduler}
+                  className="bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-black border border-amber-500/40 px-4 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 min-h-[44px]"
+                  title="Marcar días presenciales en Kinetix Functional Zone para 1 o varias personas sin agregar ejercicios"
+                >
+                  <span>📍</span> Día Kinetix
                 </button>
                 <button 
                   onClick={() => {
@@ -1134,12 +1200,30 @@ export const WorkoutManager: React.FC = () => {
          </div>
        )}
 
-       {(view === 'assign' || view === 'meso') && assignTarget && (
+       {(view === 'assign' || view === 'meso' || view === 'kinetix') && (assignTarget || view === 'kinetix') && (
          <div className="animate-in zoom-in-95 max-w-2xl mx-auto bg-[#0F0F11] border border-white/10 p-6 md:p-9 rounded-[36px] shadow-2xl">
             <h2 className="text-2xl md:text-3xl font-black uppercase italic mb-1 tracking-tighter">
-              {view === 'meso' ? 'Planificador de Mesociclo' : 'Asignar / Propagar Rutina'}
+              {view === 'meso' ? 'Planificador de Mesociclo' : view === 'kinetix' ? '📍 Agendar Días Kinetix' : 'Asignar / Propagar Rutina'}
             </h2>
-            <p className="text-xs text-cyan-400 font-bold mb-6">Rutina: {assignTarget.name}</p>
+            {view === 'kinetix' ? (
+              <div className="mb-6 space-y-2.5">
+                <p className="text-xs text-amber-300 font-bold">
+                  Presencial en Kinetix Functional Zone · Sin ejercicios requeridos
+                </p>
+                <input
+                  type="text"
+                  value={kinetixTitle}
+                  onChange={e => setKinetixTitle(e.target.value)}
+                  placeholder="Ej: Entrenamiento Presencial Kinetix"
+                  className="w-full bg-black border border-white/10 focus:border-amber-400 rounded-xl px-4 py-2.5 text-xs font-bold text-white placeholder-white/30 outline-none"
+                />
+                <p className="text-[11px] text-white/50 leading-snug">
+                  El atleta verá únicamente el aviso de entrenamiento presencial en sede ese día (no le pedirá ejercicios ni aparecerá como descanso).
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-cyan-400 font-bold mb-6">Rutina: {assignTarget?.name}</p>
+            )}
             <div className="space-y-6">
                <div className="space-y-3">
                    <div className="flex flex-wrap justify-between items-center gap-2">
@@ -1232,30 +1316,30 @@ export const WorkoutManager: React.FC = () => {
                    </div>
                </div>
 
-               {view === 'assign' && (
+               {(view === 'assign' || view === 'kinetix') && (
                  <div className="grid grid-cols-2 gap-2 bg-black/60 border border-white/10 p-1.5 rounded-2xl">
                    <button
                      type="button"
                      onClick={() => setProjConfig(p => ({ ...p, useCalendar: true }))}
                      className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                       projConfig.useCalendar ? 'bg-cyan-500 text-black' : 'text-white/55 hover:text-white'
+                       projConfig.useCalendar ? (view === 'kinetix' ? 'bg-amber-400 text-black' : 'bg-cyan-500 text-black') : 'text-white/55 hover:text-white'
                      }`}
                    >
-                     📅 Propagar en Calendario
+                     📅 Varios Días (Calendario)
                    </button>
                    <button
                      type="button"
                      onClick={() => setProjConfig(p => ({ ...p, useCalendar: false }))}
                      className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                       !projConfig.useCalendar ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
+                       !projConfig.useCalendar ? (view === 'kinetix' ? 'bg-amber-400 text-black' : 'bg-amber-400 text-black') : 'text-white/55 hover:text-white'
                      }`}
                    >
-                     ⚡ Solo Hoy (1 Día)
+                     ⚡ Solo 1 Día
                    </button>
                  </div>
                )}
 
-               {(!projConfig.useCalendar && view === 'assign') ? (
+               {(!projConfig.useCalendar && (view === 'assign' || view === 'kinetix')) ? (
                  <div className="space-y-2 bg-black/40 border border-white/10 rounded-2xl p-4">
                    <label className="text-[9px] font-black uppercase text-white/45 tracking-widest block">Fecha única de aplicación</label>
                    <input
@@ -1264,7 +1348,11 @@ export const WorkoutManager: React.FC = () => {
                      onChange={e => setProjConfig(prev => ({ ...prev, startDate: e.target.value, endDate: e.target.value }))}
                      className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white"
                    />
-                   <p className="text-[11px] text-white/50">Se asigna únicamente ese día sin propagar semanas en el calendario.</p>
+                   <p className="text-[11px] text-white/50">
+                     {view === 'kinetix'
+                       ? 'Se marca únicamente ese día como presencial en Kinetix para las personas elegidas.'
+                       : 'Se asigna únicamente ese día sin propagar semanas en el calendario.'}
+                   </p>
                  </div>
                ) : (
                  <>
@@ -1447,9 +1535,18 @@ export const WorkoutManager: React.FC = () => {
                  );
                })()}
 
-               <button onClick={view === 'meso' ? handleCreateMesocycle : handleAssignDirect} className="w-full py-5 bg-red-600 rounded-2xl font-black uppercase tracking-[0.25em] text-[10px] shadow-xl hover:bg-red-500 transition-all">
+               <button
+                 onClick={view === 'meso' ? handleCreateMesocycle : view === 'kinetix' ? handleScheduleKinetixDays : handleAssignDirect}
+                 className={`w-full py-5 rounded-2xl font-black uppercase tracking-[0.25em] text-[10px] shadow-xl transition-all ${
+                   view === 'kinetix' ? 'bg-amber-400 hover:bg-amber-300 text-black' : 'bg-red-600 hover:bg-red-500 text-white'
+                 }`}
+               >
                    {view === 'meso'
                      ? `GENERAR MESOCICLO (${projConfig.startDate} → ${projConfig.endDate})`
+                     : view === 'kinetix'
+                     ? projConfig.useCalendar
+                       ? `📍 MARCAR DÍAS KINETIX (${selectedAthleteIds.length})`
+                       : `📍 MARCAR KINETIX (${projConfig.startDate} · ${selectedAthleteIds.length})`
                      : projConfig.useCalendar
                      ? `PROPAGAR EN CALENDARIO (${selectedAthleteIds.length})`
                      : `ASIGNAR SOLO HOY (${selectedAthleteIds.length})`}
