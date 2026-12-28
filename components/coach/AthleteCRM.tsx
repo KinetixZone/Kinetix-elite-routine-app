@@ -460,7 +460,7 @@ const AthleteCalendar: React.FC<{ athleteId: string; onDayClick: (dateStr: strin
                          <h4 className="text-xs font-black uppercase italic text-white tracking-wide">{evt.title}</h4>
                          <div className="flex items-center gap-2">
                             <span className="text-[8px] font-black text-red-500 bg-red-500/10 px-2 py-0.5 rounded uppercase">{datePart}</span>
-                            <span className="text-[8px] font-black text-white/30 uppercase">{evt.location ? 'Presencial (Sede)' : 'Remoto'}</span>
+                            <span className="text-[8px] font-black text-white/30 uppercase">{evt.location ? 'Presencial (Sede)' : 'Rutina Normal'}</span>
                          </div>
                       </div>
                       <span className="text-[9px] font-black uppercase tracking-wider text-red-500">Editar ⚡</span>
@@ -2227,7 +2227,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                   <div onClick={() => updateEditingInstanceWithUndo({...editingInstance, location: editingInstance.location ? undefined : 'Kinetix Functional Zone'})} className={`p-4 rounded-3xl border flex items-center justify-between cursor-pointer transition-all ${editingInstance.location ? 'bg-red-600/10 border-red-600' : 'bg-white/5 border-white/5'}`}>
                       <div>
                         <p className="text-xs font-black uppercase">
-                          Modo: {editingInstance.location ? 'Presencial (Sede Kinetix)' : 'Entrenamiento Remoto'}
+                          Modo: {editingInstance.location ? 'Presencial (Sede Kinetix)' : 'Rutina Normal'}
                         </p>
                       </div>
                       <div className={`w-12 h-6 rounded-full transition-colors ${editingInstance.location ? 'bg-red-600' : 'bg-white/10'}`} />
@@ -2409,7 +2409,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                         assignMode === 'remote' ? 'bg-white text-black' : 'text-white/55 hover:text-white'
                       }`}
                     >
-                      🏠 Rutina Remota
+                      🏠 Rutina Normal
                     </button>
                     <button
                       type="button"

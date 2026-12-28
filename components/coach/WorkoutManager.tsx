@@ -1367,7 +1367,7 @@ export const WorkoutManager: React.FC = () => {
                        !assignLocation ? 'bg-white text-black' : 'text-white/55 hover:text-white'
                      }`}
                    >
-                     🏠 Remoto (App)
+                     🏠 Rutina Normal (App)
                    </button>
                    <button
                      type="button"
