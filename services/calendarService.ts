@@ -213,7 +213,7 @@ class CalendarService {
 
       // Guardar solo vista previa de solo lectura (fecha + título, SIN ejercicios ni IDs de plantilla) para que el atleta sepa qué toca mañana
       if (isClientUser && idFilterList) {
-        const previewMap = new Map<string, { dateStr: string; title: string; type: CalendarEvent['type'] }>();
+        const previewMap = new Map<string, { dateStr: string; title: string; type: CalendarEvent['type']; location?: string }>();
         cloudEvents.forEach(e => {
           if (!e.athleteIds.some(aid => idFilterList.includes(aid))) return;
           if (pendingDeleteSet.has(e.id)) return;
@@ -223,7 +223,8 @@ class CalendarService {
           previewMap.set(evtDay, {
             dateStr: evtDay,
             title: String(e.title || '').trim(),
-            type: e.type
+            type: e.type,
+            location: e.location || undefined
           });
         });
         try {
@@ -255,7 +256,7 @@ class CalendarService {
     }
   }
 
-  getUpcomingPreviews(): Array<{ dateStr: string; title: string; type: CalendarEvent['type'] }> {
+  getUpcomingPreviews(): Array<{ dateStr: string; title: string; type: CalendarEvent['type']; location?: string }> {
     try {
       const todayIso = storageService.getServerTodayIsoSync();
       const raw = localStorage.getItem('kinetix_upcoming_preview');

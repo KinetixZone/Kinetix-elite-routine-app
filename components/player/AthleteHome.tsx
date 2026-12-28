@@ -378,6 +378,10 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
         const exercisePreview = (!kinetixOnlyDay && isStaff && tpl?.exercises?.length)
           ? tpl.exercises.slice(0, 4).map(ex => ex.name).join(' · ')
           : '';
+        const isVenue = Boolean(
+          String(kinetixDayEvt?.location || futurePreview?.location || tpl?.location || '').toLowerCase().includes('kinetix') ||
+          (!kinetixDayEvt?.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(String(kinetixDayEvt?.title || futurePreview?.title || '')))
+        );
         week.push({
           dayName: ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][d.getDay()],
           dayNum: d.getDate(),
@@ -393,7 +397,8 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
           exercisePreview,
           isDone: hasLogs,
           focusLabel,
-          isPreviewOnly: !!futurePreview
+          isPreviewOnly: !!futurePreview,
+          isVenue
         });
     }
     return week;
@@ -408,11 +413,16 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
       const next = calendarService.getUpcomingPreviews().find(p => p.type === 'workout');
       if (!next) return null;
       const focus = inferMuscleFocusFromTitle(next.title);
+      const isVenue = Boolean(
+        String(next.location || '').toLowerCase().includes('kinetix') ||
+        /kinetix|presencial|\bsede\b/i.test(next.title || '')
+      );
       return {
         dateStr: next.dateStr,
         isTomorrow: next.dateStr === tomorrowIso,
         title: next.title || 'Sesión programada',
-        focus
+        focus,
+        isVenue
       };
     }
     const matchingIds = storageService.getMatchingUserIds(user);
@@ -421,27 +431,33 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
       d.setDate(d.getDate() + offset);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const tplId = calendarService.getScheduledSession(d, matchingIds);
+      const dayEvents = calendarService.getEvents().filter(e =>
+        e.type === 'workout' &&
+        String(e.start || '').startsWith(iso) &&
+        e.athleteIds.some(aid => matchingIds.includes(aid))
+      );
+      const kinetixEvt = dayEvents.find(e =>
+        String(e.location || '').toLowerCase().includes('kinetix') ||
+        (!e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || ''))
+      );
       const tpl = tplId ? (availableWorkouts.find(w => w.id === tplId) || storageService.getWorkoutById(tplId)) : undefined;
       if (tpl) {
+        const isVenue = Boolean(kinetixEvt || String(tpl.location || '').toLowerCase().includes('kinetix'));
         return {
           dateStr: iso,
           isTomorrow: offset === 1,
           title: tpl.publicTitle || tpl.name,
-          focus: getWorkoutMuscleFocus(tpl)
+          focus: getWorkoutMuscleFocus(tpl),
+          isVenue
         };
       }
-      const kinetixEvt = calendarService.getEvents().find(e =>
-        e.type === 'workout' &&
-        String(e.start || '').startsWith(iso) &&
-        e.athleteIds.some(aid => matchingIds.includes(aid)) &&
-        (String(e.location || '').toLowerCase().includes('kinetix') || (!e.workoutTemplateId && /kinetix|presencial|\bsede\b/i.test(e.title || '')))
-      );
       if (kinetixEvt) {
         return {
           dateStr: iso,
           isTomorrow: offset === 1,
           title: kinetixEvt.title || 'Entrenamiento Presencial Kinetix',
-          focus: 'Presencial · Kinetix'
+          focus: 'Presencial · Kinetix',
+          isVenue: true
         };
       }
     }
@@ -676,12 +692,15 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                               : weeklyHorizon[selectedDayIdx].isPast
                               ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Día de descanso / sin registro.`
                               : weeklyHorizon[selectedDayIdx].hasSession
-                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Te toca ${weeklyHorizon[selectedDayIdx].focusLabel || weeklyHorizon[selectedDayIdx].scheduledTitle || 'Sesión programada'} 🔒`
+                              ? `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Te toca ${weeklyHorizon[selectedDayIdx].focusLabel || weeklyHorizon[selectedDayIdx].scheduledTitle || 'Sesión programada'}${weeklyHorizon[selectedDayIdx].isVenue && !String(weeklyHorizon[selectedDayIdx].focusLabel || '').toLowerCase().includes('kinetix') ? ' · 📍 en Kinetix' : ''} 🔒`
                               : `${weeklyHorizon[selectedDayIdx].dayName} ${weeklyHorizon[selectedDayIdx].dayNum}: Sin rutina programada aún.`}
                           </span>
                           {weeklyHorizon[selectedDayIdx].isFuture && weeklyHorizon[selectedDayIdx].hasSession && (
                             <span className="block text-[11px] text-cyan-300/90 leading-snug">
                               {getFocusTip(weeklyHorizon[selectedDayIdx].focusLabel, weeklyHorizon[selectedDayIdx].scheduledTitle)}
+                              {weeklyHorizon[selectedDayIdx].isVenue && !String(weeklyHorizon[selectedDayIdx].focusLabel || '').toLowerCase().includes('kinetix')
+                                ? ' · 📍 Presencial en Kinetix Functional Zone.'
+                                : ''}
                             </span>
                           )}
                         </div>
@@ -692,13 +711,23 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                     {nextUpcomingDay && (
                       <div className="mt-3 px-4 py-3 rounded-2xl bg-cyan-950/25 border border-cyan-500/25 flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0 space-y-0.5">
-                          <p className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
-                            {nextUpcomingDay.isTomorrow
-                              ? '📅 Mañana te toca'
-                              : `📅 Próximo (${new Date(`${nextUpcomingDay.dateStr}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'short' })})`}
+                          <p className="text-[10px] font-black uppercase tracking-wider text-cyan-300 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {nextUpcomingDay.isTomorrow
+                                ? '📅 Mañana te toca'
+                                : `📅 Próximo (${new Date(`${nextUpcomingDay.dateStr}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'short' })})`}
+                            </span>
+                            {nextUpcomingDay.isVenue && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[9px] font-black uppercase">
+                                📍 en Kinetix
+                              </span>
+                            )}
                           </p>
                           <p className="text-xs font-black uppercase italic text-white">
                             {nextUpcomingDay.focus || nextUpcomingDay.title}
+                            {nextUpcomingDay.isVenue && !String(nextUpcomingDay.focus || nextUpcomingDay.title || '').toLowerCase().includes('kinetix')
+                              ? ' · en Kinetix'
+                              : ''}
                           </p>
                           <p className="text-[11px] text-white/70 leading-snug">
                             {getFocusTip(nextUpcomingDay.focus, nextUpcomingDay.title)}
