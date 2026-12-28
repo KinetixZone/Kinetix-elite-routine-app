@@ -21,6 +21,7 @@ export const WorkoutManager: React.FC = () => {
 
   const [assignTarget, setAssignTarget] = useState<Workout | null>(null);
   const [kinetixTitle, setKinetixTitle] = useState<string>('Entrenamiento Presencial Kinetix');
+  const [assignLocation, setAssignLocation] = useState<'' | 'Kinetix Functional Zone'>('');
   const [athletes, setAthletes] = useState<User[]>([]);
   const [selectedAthleteIds, setSelectedAthleteIds] = useState<string[]>([]);
   const [exerciseCount, setExerciseCount] = useState<number>(0);
@@ -34,12 +35,20 @@ export const WorkoutManager: React.FC = () => {
   const [assignRoleFilter, setAssignRoleFilter] = useState<'all' | 'athletes' | 'staff'>('all');
   const [editorExSearch, setEditorExSearch] = useState('');
   const getTodayStr = () => storageService.getServerTodayIsoSync();
+  const isValidIsoDate = (iso?: string) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+    const year = Number(iso.slice(0, 4));
+    if (year < 2020 || year > 2100) return false;
+    return !isNaN(new Date(`${iso}T12:00:00`).getTime());
+  };
   const addDaysIso = (iso: string, days: number) => {
+    if (!isValidIsoDate(iso)) return getTodayStr();
     const d = new Date(`${iso}T12:00:00`);
     d.setDate(d.getDate() + days);
     return calendarService.getLocalDateStr(d);
   };
   const getEndOfMonthIso = (iso: string) => {
+    if (!isValidIsoDate(iso)) return getTodayStr();
     const d = new Date(`${iso}T12:00:00`);
     const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
     return calendarService.getLocalDateStr(last);
@@ -369,7 +378,9 @@ export const WorkoutManager: React.FC = () => {
     preset: 'today' | '1w' | '2w' | 'month_end' | '4w' | '8w' | 'custom',
     baseStart?: string
   ) => {
+    if (baseStart !== undefined && !isValidIsoDate(baseStart)) return;
     const start = baseStart || projConfig.startDate;
+    if (!isValidIsoDate(start)) return;
     let end = projConfig.endDate;
     if (preset === 'today') end = start;
     else if (preset === '1w') end = addDaysIso(start, 6);
@@ -377,6 +388,7 @@ export const WorkoutManager: React.FC = () => {
     else if (preset === 'month_end') end = getEndOfMonthIso(start);
     else if (preset === '4w') end = addDaysIso(start, 27);
     else if (preset === '8w') end = addDaysIso(start, 55);
+    else if (!isValidIsoDate(end) || end < start) end = start;
 
     const sMs = new Date(`${start}T12:00:00`).getTime();
     const eMs = new Date(`${end}T12:00:00`).getTime();
@@ -458,6 +470,7 @@ export const WorkoutManager: React.FC = () => {
       useCalendar: true
     }));
     setAssignTarget(tpl);
+    setAssignLocation('');
     setView(targetView);
   };
 
@@ -562,7 +575,7 @@ export const WorkoutManager: React.FC = () => {
                   personDays,
                   weekStart,
                   weekEnd,
-                  undefined,
+                  assignLocation || undefined,
                   { preserveExisting: projConfig.preserveExisting }
               );
               if (!calRes.synced && calRes.error) cloudErrors.push(calRes.error);
@@ -609,6 +622,7 @@ export const WorkoutManager: React.FC = () => {
           instance.id = `direct-${athleteId}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
           instance.assignedTo = athleteId;
           instance.isTemplate = false;
+          instance.location = assignLocation || undefined;
           if (!projConfig.useCalendar) {
             instance.scheduledDate = projConfig.startDate;
           }
@@ -624,7 +638,7 @@ export const WorkoutManager: React.FC = () => {
                 personDays,
                 projConfig.startDate, 
                 projConfig.endDate,
-                undefined,
+                assignLocation || undefined,
                 { preserveExisting: projConfig.preserveExisting }
             );
             totalScheduled += res.added;
@@ -637,7 +651,7 @@ export const WorkoutManager: React.FC = () => {
                 [new Date(`${projConfig.startDate}T12:00:00`).getDay()],
                 projConfig.startDate,
                 projConfig.startDate,
-                undefined,
+                assignLocation || undefined,
                 { preserveExisting: projConfig.preserveExisting }
             );
             totalScheduled += res.added;
@@ -1344,13 +1358,40 @@ export const WorkoutManager: React.FC = () => {
                  </div>
                )}
 
+               {(view === 'assign' || view === 'meso') && (
+                 <div className="grid grid-cols-2 gap-2 bg-black/60 border border-white/10 p-1.5 rounded-2xl">
+                   <button
+                     type="button"
+                     onClick={() => setAssignLocation('')}
+                     className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                       !assignLocation ? 'bg-white text-black' : 'text-white/55 hover:text-white'
+                     }`}
+                   >
+                     🏠 Remoto (App)
+                   </button>
+                   <button
+                     type="button"
+                     onClick={() => setAssignLocation('Kinetix Functional Zone')}
+                     className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                       assignLocation === 'Kinetix Functional Zone' ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
+                     }`}
+                   >
+                     📍 Día Kinetix (Sede)
+                   </button>
+                 </div>
+               )}
+
                {(!projConfig.useCalendar && (view === 'assign' || view === 'kinetix')) ? (
                  <div className="space-y-2 bg-black/40 border border-white/10 rounded-2xl p-4">
                    <label className="text-[9px] font-black uppercase text-white/45 tracking-widest block">Fecha única de aplicación</label>
                    <input
                      type="date"
                      value={projConfig.startDate}
-                     onChange={e => setProjConfig(prev => ({ ...prev, startDate: e.target.value, endDate: e.target.value }))}
+                     onChange={e => {
+                       const val = e.target.value;
+                       if (!isValidIsoDate(val)) return;
+                       setProjConfig(prev => ({ ...prev, startDate: val, endDate: val }));
+                     }}
                      className="w-full bg-black border border-white/10 rounded-xl p-3 text-sm font-bold text-white"
                    />
                    <p className="text-[11px] text-white/50">
@@ -1405,7 +1446,9 @@ export const WorkoutManager: React.FC = () => {
                            min={projConfig.startDate}
                            value={projConfig.endDate}
                            onChange={e => {
-                             const nextEnd = e.target.value < projConfig.startDate ? projConfig.startDate : e.target.value;
+                             const rawEnd = e.target.value;
+                             if (!isValidIsoDate(rawEnd)) return;
+                             const nextEnd = rawEnd < projConfig.startDate ? projConfig.startDate : rawEnd;
                              const sMs = new Date(`${projConfig.startDate}T12:00:00`).getTime();
                              const eMs = new Date(`${nextEnd}T12:00:00`).getTime();
                              const spanDays = Math.max(1, Math.round((eMs - sMs) / 86400000) + 1);

@@ -502,6 +502,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
   
   // Asignación & Propagación
   const [assigningDate, setAssigningDate] = useState<string | null>(null);
+  const [assignIsKinetix, setAssignIsKinetix] = useState<boolean>(false);
   const [selectedTemplateIdToAssign, setSelectedTemplateIdToAssign] = useState<string>('');
   const [assignWeeks, setAssignWeeks] = useState<number>(1);
   const [assignProgWeight, setAssignProgWeight] = useState<number>(0);
@@ -2435,6 +2436,59 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                         </div>
                       </div>
 
+                      {/* MODALIDAD: REMOTO O SEDE KINETIX */}
+                      <div className="grid grid-cols-2 gap-2 bg-black/60 border border-white/10 p-1.5 rounded-2xl">
+                        <button
+                          type="button"
+                          onClick={() => setAssignIsKinetix(false)}
+                          className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                            !assignIsKinetix ? 'bg-white text-black' : 'text-white/55 hover:text-white'
+                          }`}
+                        >
+                          🏠 Remoto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAssignIsKinetix(true)}
+                          className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                            assignIsKinetix ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
+                          }`}
+                        >
+                          📍 Día Kinetix
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!selectedAthlete || !assigningDate) return;
+                          const base = new Date(`${assigningDate}T12:00:00`);
+                          const endDate = new Date(base);
+                          endDate.setDate(base.getDate() + Math.max(0, assignWeeks - 1) * 7);
+                          const endIso = calendarService.getLocalDateStr(endDate);
+                          const res = await calendarService.scheduleKinetixDaysAsync(
+                            [selectedAthlete.id],
+                            assigningDate,
+                            assignWeeks > 1 ? endIso : assigningDate,
+                            { [selectedAthlete.id]: [base.getDay()] },
+                            [base.getDay()],
+                            { title: 'Entrenamiento Presencial Kinetix', preserveExisting: false }
+                          );
+                          setCalendarTrigger(prev => prev + 1);
+                          setAssigningDate(null);
+                          setAssignIsKinetix(false);
+                          setToastMsg(
+                            res.synced
+                              ? `📍 Marcado como Día Kinetix (${res.added} día${res.added === 1 ? '' : 's'}) desde ${assigningDate}.`
+                              : `⚠️ Guardado local, falló nube: ${res.error || 'sin conexión'}`
+                          );
+                          setTimeout(() => setToastMsg(null), 4000);
+                        }}
+                        className="w-full py-3 rounded-2xl bg-amber-500/15 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-500/40 text-[10px] font-black uppercase tracking-wider transition-all"
+                      >
+                        📍 Marcar solo como Día Kinetix (Sin ejercicios)
+                      </button>
+
                       {/* EDITAR INMEDIATAMENTE TRAS ASIGNAR */}
                       <label className="flex items-center gap-3 p-3 bg-white/[0.02] border border-white/5 rounded-2xl cursor-pointer">
                         <input 
@@ -2480,6 +2534,9 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                       instance.isTemplate = false;
                                       instance.assignedTo = selectedAthlete.id;
                                       instance.scheduledDate = curDateStr;
+                                      if (assignIsKinetix) {
+                                        instance.location = 'Kinetix Functional Zone';
+                                      }
 
                                       if (w > 0 && assignProgWeight > 0) {
                                           instance.exercises = instance.exercises.map(ex => {
@@ -2502,11 +2559,16 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                           allDay: true, 
                                           coachId: 'jorge', 
                                           athleteIds: [selectedAthlete.id], 
-                                          workoutTemplateId: newId 
+                                          workoutTemplateId: newId,
+                                          location: assignIsKinetix ? 'Kinetix Functional Zone' : undefined
                                       };
 
                                       await storageService.saveUserSpecificWorkout(instance);
-                                      await calendarService.saveEventAsync(calEvt);
+                                      const evRes = await calendarService.saveEventAsync(calEvt);
+                                      if (!evRes.synced && evRes.error) {
+                                        setToastMsg(`⚠️ Guardado local, falló nube: ${evRes.error}`);
+                                        setTimeout(() => setToastMsg(null), 5000);
+                                      }
 
                                       if (w === 0) {
                                         firstInstance = instance;
@@ -2515,7 +2577,10 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                   }
                                   
                                   setCalendarTrigger(prev => prev + 1);
+                                  setToastMsg(`✅ Rutina asignada desde ${assigningDate}${assignIsKinetix ? ' (Presencial Kinetix)' : ''}.`);
+                                  setTimeout(() => setToastMsg(null), 3500);
                                   setAssigningDate(null);
+                                  setAssignIsKinetix(false);
                                   if (assignImmediateEdit && firstInstance) {
                                       setClickedEvent(firstEvent);
                                       openEditingInstance(firstInstance);

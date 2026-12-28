@@ -68,7 +68,7 @@ class CalendarService {
       const map = new Map<string, CalendarEvent>();
       this.getPendingUpserts().forEach(e => map.set(e.id, e));
       evts.forEach(e => map.set(e.id, e));
-      localStorage.setItem(this.PENDING_UPSERT_KEY, JSON.stringify(Array.from(map.values()).slice(-200)));
+      localStorage.setItem(this.PENDING_UPSERT_KEY, JSON.stringify(Array.from(map.values()).slice(-1000)));
     } catch {}
   }
 
@@ -95,7 +95,7 @@ class CalendarService {
     if (!ids.length) return;
     try {
       const idSet = new Set([...this.getPendingDeletes(), ...ids]);
-      localStorage.setItem(this.PENDING_DELETE_KEY, JSON.stringify(Array.from(idSet).slice(-200)));
+      localStorage.setItem(this.PENDING_DELETE_KEY, JSON.stringify(Array.from(idSet).slice(-1000)));
       this.dequeuePendingUpserts(ids);
     } catch {}
   }
@@ -181,7 +181,8 @@ class CalendarService {
         .from('kinetix_calendar')
         .select('*')
         .gte('start_at', cutoffIso)
-        .limit(2000);
+        .order('start_at', { ascending: true })
+        .limit(5000);
       if (error || !data) {
         if (error) console.warn('syncCalendarFromCloud error:', error.message);
         return local;
