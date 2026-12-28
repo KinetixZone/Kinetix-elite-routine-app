@@ -289,6 +289,46 @@ class CalendarService {
     return this.pushEventsToCloudAsync([event]);
   }
 
+  async replaceAthleteDayEventAsync(
+    athleteId: string,
+    dateStr: string,
+    event: CalendarEvent
+  ): Promise<{ synced: boolean; error?: string }> {
+    const existing = this.getEvents();
+    const pushed: CalendarEvent[] = [];
+    const replacedIds: string[] = [];
+    const nextEvents: CalendarEvent[] = [];
+
+    for (const e of existing) {
+      if (e.id === event.id) continue;
+      const sameDayAthlete =
+        e.type === 'workout' &&
+        e.start.startsWith(dateStr) &&
+        e.athleteIds.includes(athleteId);
+      if (!sameDayAthlete) {
+        nextEvents.push(e);
+        continue;
+      }
+      if (e.athleteIds.length > 1) {
+        const detached = { ...e, athleteIds: e.athleteIds.filter(id => id !== athleteId) };
+        nextEvents.push(detached);
+        pushed.push(detached);
+      } else {
+        replacedIds.push(e.id);
+      }
+    }
+
+    nextEvents.push(event);
+    pushed.push(event);
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(nextEvents));
+
+    if (replacedIds.length > 0) {
+      this.dequeuePendingUpserts(replacedIds);
+      await this.deleteEventsFromCloudAsync(replacedIds);
+    }
+    return this.pushEventsToCloudAsync(pushed);
+  }
+
   deleteEvent(eventId: string) {
     const events = this.getEvents().filter(e => e.id !== eventId);
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(events));

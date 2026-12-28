@@ -502,7 +502,8 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
   
   // Asignación & Propagación
   const [assigningDate, setAssigningDate] = useState<string | null>(null);
-  const [assignIsKinetix, setAssignIsKinetix] = useState<boolean>(false);
+  const [assignMode, setAssignMode] = useState<'remote' | 'kinetix_routine' | 'kinetix_only'>('remote');
+  const [kinetixOnlyLabel, setKinetixOnlyLabel] = useState<string>('Entrenamiento Presencial Kinetix');
   const [selectedTemplateIdToAssign, setSelectedTemplateIdToAssign] = useState<string>('');
   const [assignWeeks, setAssignWeeks] = useState<number>(1);
   const [assignProgWeight, setAssignProgWeight] = useState<number>(0);
@@ -1348,7 +1349,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                       clone.scheduledDate = today;
                       clone.location = 'Remoto / Vacaciones';
                       await storageService.saveUserSpecificWorkout(clone);
-                      calendarService.saveEvent({
+                      await calendarService.replaceAthleteDayEventAsync(selectedAthlete.id, today, {
                         id: `evt-travel-${Date.now()}`,
                         type: 'workout',
                         title: `🏖️ ${clone.name}`,
@@ -2378,31 +2379,86 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
           <div onClick={() => setAssigningDate(null)} className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 md:p-6 animate-in zoom-in-95">
               <div onClick={e => e.stopPropagation()} className="bg-[#0F0F11] w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar rounded-[36px] border border-white/10 p-6 md:p-8 shadow-2xl relative space-y-6">
                   <div>
-                    <h2 className="text-2xl font-black uppercase italic tracking-tighter text-white">Asignar Rutina</h2>
+                    <h2 className="text-2xl font-black uppercase italic tracking-tighter text-white">
+                      {assignMode === 'kinetix_only' ? '📍 Solo Día Kinetix' : 'Asignar Rutina'}
+                    </h2>
                     <p className="text-[9px] text-white/40 font-bold uppercase tracking-widest mt-1">
                         Día inicial: <span className="text-red-500 font-mono">{assigningDate}</span> // Atleta: {selectedAthlete?.name}
                     </p>
                   </div>
+
+                  {/* SELECTOR CLARO DE 3 MODOS */}
+                  <div className="grid grid-cols-3 gap-1.5 bg-black/60 border border-white/10 p-1.5 rounded-2xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssignMode('kinetix_only');
+                        setSelectedTemplateIdToAssign('');
+                        setAssignImmediateEdit(false);
+                      }}
+                      className={`py-2.5 px-2 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all leading-tight ${
+                        assignMode === 'kinetix_only' ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
+                      }`}
+                    >
+                      📍 Solo Kinetix
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignMode('remote')}
+                      className={`py-2.5 px-2 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all leading-tight ${
+                        assignMode === 'remote' ? 'bg-white text-black' : 'text-white/55 hover:text-white'
+                      }`}
+                    >
+                      🏠 Rutina Remota
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignMode('kinetix_routine')}
+                      className={`py-2.5 px-2 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all leading-tight ${
+                        assignMode === 'kinetix_routine' ? 'bg-red-600 text-white' : 'text-white/55 hover:text-white'
+                      }`}
+                    >
+                      📍 Rutina en Sede
+                    </button>
+                  </div>
                   
                   <div className="space-y-4">
-                      <div className="space-y-2">
-                          <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">
-                            Seleccionar Rutina Preguardada / Plantilla
+                      {assignMode === 'kinetix_only' ? (
+                        <div className="space-y-2 p-4 rounded-2xl bg-amber-950/30 border border-amber-500/35">
+                          <label className="text-[9px] font-black text-amber-300 uppercase tracking-widest block">
+                            Etiqueta del día presencial (Sin ejercicios ni rutina)
                           </label>
-                          <select 
-                              className="w-full bg-black border border-white/10 rounded-2xl p-4 text-white font-bold outline-none focus:border-red-600 transition-colors text-sm"
-                              value={selectedTemplateIdToAssign}
-                              onChange={(e) => setSelectedTemplateIdToAssign(e.target.value)}
-                          >
-                              <option value="">-- SELECCIONAR RUTINA PREGUARDADA --</option>
-                              {templates.map(t => (
-                                  <option key={t.id} value={t.id}>{t.name}</option>
-                              ))}
-                          </select>
-                      </div>
+                          <input
+                            type="text"
+                            value={kinetixOnlyLabel}
+                            onChange={e => setKinetixOnlyLabel(e.target.value)}
+                            placeholder="Entrenamiento Presencial Kinetix"
+                            className="w-full bg-black border border-white/10 focus:border-amber-400 rounded-xl p-3 text-white font-bold outline-none text-sm"
+                          />
+                          <p className="text-[11px] text-white/60 leading-snug">
+                            Solo se marcará el día en <strong className="text-amber-300">Kinetix Functional Zone</strong> (reemplaza cualquier rutina anterior como Viaje o fuerza).
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                            <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">
+                              Seleccionar Rutina Preguardada / Plantilla
+                            </label>
+                            <select 
+                                className="w-full bg-black border border-white/10 rounded-2xl p-4 text-white font-bold outline-none focus:border-red-600 transition-colors text-sm"
+                                value={selectedTemplateIdToAssign}
+                                onChange={(e) => setSelectedTemplateIdToAssign(e.target.value)}
+                            >
+                                <option value="">-- SELECCIONAR RUTINA PREGUARDADA --</option>
+                                {templates.map(t => (
+                                    <option key={t.id} value={t.id}>{t.name}</option>
+                                ))}
+                            </select>
+                        </div>
+                      )}
 
                       {/* PROPAGACIÓN SEMANAL */}
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className={`grid gap-4 ${assignMode === 'kinetix_only' ? 'grid-cols-1' : 'grid-cols-2'}`}>
                         <div className="space-y-1.5">
                           <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">
                             Propagación
@@ -2420,105 +2476,87 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                           </select>
                         </div>
 
-                        <div className="space-y-1.5">
-                          <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">
-                            Sobrecarga Progresiva
-                          </label>
-                          <select 
-                            className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs font-bold text-white"
-                            value={assignProgWeight}
-                            onChange={e => setAssignProgWeight(parseFloat(e.target.value) || 0)}
-                          >
-                            <option value="0">Carga Fija (0 kg/sem)</option>
-                            <option value="2.5">+2.5 kg cada semana</option>
-                            <option value="5">+5 kg cada semana</option>
-                          </select>
-                        </div>
+                        {assignMode !== 'kinetix_only' && (
+                          <div className="space-y-1.5">
+                            <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">
+                              Sobrecarga Progresiva
+                            </label>
+                            <select 
+                              className="w-full bg-black border border-white/10 rounded-xl p-3 text-xs font-bold text-white"
+                              value={assignProgWeight}
+                              onChange={e => setAssignProgWeight(parseFloat(e.target.value) || 0)}
+                            >
+                              <option value="0">Carga Fija (0 kg/sem)</option>
+                              <option value="2.5">+2.5 kg cada semana</option>
+                              <option value="5">+5 kg cada semana</option>
+                            </select>
+                          </div>
+                        )}
                       </div>
 
-                      {/* MODALIDAD: REMOTO O SEDE KINETIX */}
-                      <div className="grid grid-cols-2 gap-2 bg-black/60 border border-white/10 p-1.5 rounded-2xl">
-                        <button
-                          type="button"
-                          onClick={() => setAssignIsKinetix(false)}
-                          className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                            !assignIsKinetix ? 'bg-white text-black' : 'text-white/55 hover:text-white'
-                          }`}
-                        >
-                          🏠 Remoto
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAssignIsKinetix(true)}
-                          className={`py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                            assignIsKinetix ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
-                          }`}
-                        >
-                          📍 Día Kinetix
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!selectedAthlete || !assigningDate) return;
-                          const base = new Date(`${assigningDate}T12:00:00`);
-                          const endDate = new Date(base);
-                          endDate.setDate(base.getDate() + Math.max(0, assignWeeks - 1) * 7);
-                          const endIso = calendarService.getLocalDateStr(endDate);
-                          const res = await calendarService.scheduleKinetixDaysAsync(
-                            [selectedAthlete.id],
-                            assigningDate,
-                            assignWeeks > 1 ? endIso : assigningDate,
-                            { [selectedAthlete.id]: [base.getDay()] },
-                            [base.getDay()],
-                            { title: 'Entrenamiento Presencial Kinetix', preserveExisting: false }
-                          );
-                          setCalendarTrigger(prev => prev + 1);
-                          setAssigningDate(null);
-                          setAssignIsKinetix(false);
-                          setToastMsg(
-                            res.synced
-                              ? `📍 Marcado como Día Kinetix (${res.added} día${res.added === 1 ? '' : 's'}) desde ${assigningDate}.`
-                              : `⚠️ Guardado local, falló nube: ${res.error || 'sin conexión'}`
-                          );
-                          setTimeout(() => setToastMsg(null), 4000);
-                        }}
-                        className="w-full py-3 rounded-2xl bg-amber-500/15 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-500/40 text-[10px] font-black uppercase tracking-wider transition-all"
-                      >
-                        📍 Marcar solo como Día Kinetix (Sin ejercicios)
-                      </button>
-
-                      {/* EDITAR INMEDIATAMENTE TRAS ASIGNAR */}
-                      <label className="flex items-center gap-3 p-3 bg-white/[0.02] border border-white/5 rounded-2xl cursor-pointer">
-                        <input 
-                          type="checkbox" 
-                          checked={assignImmediateEdit} 
-                          onChange={e => setAssignImmediateEdit(e.target.checked)}
-                          className="w-4 h-4 accent-red-600 rounded" 
-                        />
-                        <span className="text-xs font-bold uppercase text-white/70">
-                          Abrir editor inmediatamente para personalizar pesos de este atleta
-                        </span>
-                      </label>
+                      {assignMode !== 'kinetix_only' && (
+                        <label className="flex items-center gap-3 p-3 bg-white/[0.02] border border-white/5 rounded-2xl cursor-pointer">
+                          <input 
+                            type="checkbox" 
+                            checked={assignImmediateEdit} 
+                            onChange={e => setAssignImmediateEdit(e.target.checked)}
+                            className="w-4 h-4 accent-red-600 rounded" 
+                          />
+                          <span className="text-xs font-bold uppercase text-white/70">
+                            Abrir editor inmediatamente para personalizar pesos de este atleta
+                          </span>
+                        </label>
+                      )}
 
                       <div className="flex gap-4 pt-4 border-t border-white/5">
                           <button 
-                              onClick={() => setAssigningDate(null)} 
+                              onClick={() => { setAssigningDate(null); setAssignMode('remote'); }} 
                               className="flex-1 py-4 rounded-xl bg-white/5 hover:bg-white/10 text-[10px] font-black uppercase tracking-widest transition-colors"
                           >
                               Cancelar
                           </button>
                           <button 
                               onClick={async () => {
+                                  if (!selectedAthlete || !assigningDate) return;
+
+                                  if (assignMode === 'kinetix_only') {
+                                    const base = new Date(`${assigningDate}T12:00:00`);
+                                    const endDate = new Date(base);
+                                    endDate.setDate(base.getDate() + Math.max(0, assignWeeks - 1) * 7);
+                                    const endIso = calendarService.getLocalDateStr(endDate);
+                                    const res = await calendarService.scheduleKinetixDaysAsync(
+                                      [selectedAthlete.id],
+                                      assigningDate,
+                                      assignWeeks > 1 ? endIso : assigningDate,
+                                      { [selectedAthlete.id]: [base.getDay()] },
+                                      [base.getDay()],
+                                      {
+                                        title: kinetixOnlyLabel.trim() || 'Entrenamiento Presencial Kinetix',
+                                        preserveExisting: false
+                                      }
+                                    );
+                                    setCalendarTrigger(prev => prev + 1);
+                                    setAssigningDate(null);
+                                    setAssignMode('remote');
+                                    setSelectedTemplateIdToAssign('');
+                                    setToastMsg(
+                                      res.synced
+                                        ? `📍 Solo Día Kinetix guardado (${res.added} día${res.added === 1 ? '' : 's'}) desde ${assigningDate}.`
+                                        : `⚠️ Guardado local, falló nube: ${res.error || 'sin conexión'}`
+                                    );
+                                    setTimeout(() => setToastMsg(null), 4000);
+                                    return;
+                                  }
+
                                   if (!selectedTemplateIdToAssign) {
                                       setToastMsg("⚠️ Selecciona una plantilla primero.");
                                       setTimeout(() => setToastMsg(null), 3000);
                                       return;
                                   }
                                   const tpl = templates.find(t => t.id === selectedTemplateIdToAssign);
-                                  if (!tpl || !selectedAthlete || !assigningDate) return;
+                                  if (!tpl) return;
                                   
+                                  const isVenue = assignMode === 'kinetix_routine';
                                   const baseDate = new Date(`${assigningDate}T12:00:00`);
                                   let firstInstance: Workout | null = null;
                                   let firstEvent: CalendarEvent | null = null;
@@ -2534,9 +2572,7 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                       instance.isTemplate = false;
                                       instance.assignedTo = selectedAthlete.id;
                                       instance.scheduledDate = curDateStr;
-                                      if (assignIsKinetix) {
-                                        instance.location = 'Kinetix Functional Zone';
-                                      }
+                                      instance.location = isVenue ? 'Kinetix Functional Zone' : undefined;
 
                                       if (w > 0 && assignProgWeight > 0) {
                                           instance.exercises = instance.exercises.map(ex => {
@@ -2560,11 +2596,11 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                           coachId: 'jorge', 
                                           athleteIds: [selectedAthlete.id], 
                                           workoutTemplateId: newId,
-                                          location: assignIsKinetix ? 'Kinetix Functional Zone' : undefined
+                                          location: isVenue ? 'Kinetix Functional Zone' : undefined
                                       };
 
                                       await storageService.saveUserSpecificWorkout(instance);
-                                      const evRes = await calendarService.saveEventAsync(calEvt);
+                                      const evRes = await calendarService.replaceAthleteDayEventAsync(selectedAthlete.id, curDateStr, calEvt);
                                       if (!evRes.synced && evRes.error) {
                                         setToastMsg(`⚠️ Guardado local, falló nube: ${evRes.error}`);
                                         setTimeout(() => setToastMsg(null), 5000);
@@ -2577,10 +2613,10 @@ export const AthleteCRM: React.FC<Props> = ({ onSwitchUser, currentUser, onCurre
                                   }
                                   
                                   setCalendarTrigger(prev => prev + 1);
-                                  setToastMsg(`✅ Rutina asignada desde ${assigningDate}${assignIsKinetix ? ' (Presencial Kinetix)' : ''}.`);
+                                  setToastMsg(`✅ Rutina asignada desde ${assigningDate}${isVenue ? ' (En Sede Kinetix)' : ''}.`);
                                   setTimeout(() => setToastMsg(null), 3500);
                                   setAssigningDate(null);
-                                  setAssignIsKinetix(false);
+                                  setAssignMode('remote');
                                   if (assignImmediateEdit && firstInstance) {
                                       setClickedEvent(firstEvent);
                                       openEditingInstance(firstInstance);

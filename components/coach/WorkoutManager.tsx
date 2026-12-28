@@ -1376,7 +1376,7 @@ export const WorkoutManager: React.FC = () => {
                        assignLocation === 'Kinetix Functional Zone' ? 'bg-amber-400 text-black' : 'text-white/55 hover:text-white'
                      }`}
                    >
-                     📍 Día Kinetix (Sede)
+                     📍 En Sede Kinetix
                    </button>
                  </div>
                )}
