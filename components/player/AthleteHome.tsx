@@ -77,6 +77,7 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
   const [unitPref, setUnitPref] = useState<'kg' | 'lbs'>(user.preferredUnit || 'kg');
+  const [previewUnitMode, setPreviewUnitMode] = useState<'coach' | 'kg' | 'lbs'>('coach');
   useEffect(() => {
     setUnitPref(user.preferredUnit || 'kg');
   }, [user.preferredUnit]);
@@ -922,9 +923,10 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                   <h3 className="text-sm font-black uppercase tracking-wider text-white">Plan de Ejercicios ({currentWorkout.exercises.length})</h3>
                                   <span className="text-[11px] text-white/40 font-semibold">Toca "Comenzar" para registrar pesos</span>
                                 </div>
-                                <div className="inline-flex bg-black p-0.5 rounded-xl border border-white/10 shrink-0" title="Cambiar vista entre KG y LBS">
-                                  <button type="button" onClick={() => togglePreferredUnit('kg')} className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${unitPref === 'kg' ? 'bg-red-600 text-white' : 'text-white/50 hover:text-white'}`}>KG</button>
-                                  <button type="button" onClick={() => togglePreferredUnit('lbs')} className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${unitPref === 'lbs' ? 'bg-cyan-500 text-black' : 'text-white/50 hover:text-white'}`}>LBS</button>
+                                <div className="inline-flex bg-black p-0.5 rounded-xl border border-white/10 shrink-0" title="Por defecto muestra cada ejercicio en la unidad exacta que asignó tu coach">
+                                  <button type="button" onClick={() => setPreviewUnitMode('coach')} className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase transition-all ${previewUnitMode === 'coach' ? 'bg-amber-400 text-black' : 'text-white/50 hover:text-white'}`}>Coach</button>
+                                  <button type="button" onClick={() => setPreviewUnitMode('kg')} className={`px-2 py-1 rounded-lg text-[10px] font-black transition-all ${previewUnitMode === 'kg' ? 'bg-red-600 text-white' : 'text-white/50 hover:text-white'}`}>KG</button>
+                                  <button type="button" onClick={() => setPreviewUnitMode('lbs')} className={`px-2 py-1 rounded-lg text-[10px] font-black transition-all ${previewUnitMode === 'lbs' ? 'bg-cyan-500 text-black' : 'text-white/50 hover:text-white'}`}>LBS</button>
                                 </div>
                             </div>
 
@@ -967,18 +969,48 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                     const firstRaw = (ex.targetLoad || '').split(',')[0]?.trim().replace(/,/g, '.') || '';
                                     const parsedLoad = parseFloat(firstRaw);
                                     const showLoad = !isNaN(parsedLoad) && parsedLoad > 0;
-                                    const displayUnit = blockUnit === 'placas' ? 'placas' : unitPref;
+                                    const displayUnit = blockUnit === 'placas'
+                                      ? 'placas'
+                                      : previewUnitMode === 'coach'
+                                      ? blockUnit
+                                      : previewUnitMode;
                                     const unitShort = formatLoadUnitShort(displayUnit);
                                     const convertedLoad = !showLoad
                                       ? 0
-                                      : blockUnit === 'placas'
+                                      : blockUnit === 'placas' || displayUnit === blockUnit
                                       ? parsedLoad
-                                      : blockUnit === unitPref
-                                      ? parsedLoad
-                                      : unitPref === 'lbs'
+                                      : displayUnit === 'lbs'
                                       ? Math.round(parsedLoad * 2.20462 * 10) / 10
                                       : Math.round((parsedLoad / 2.20462) * 10) / 10;
                                     const firstLoad = showLoad ? String(convertedLoad) : '';
+                                    const equivText = !showLoad || blockUnit === 'placas'
+                                      ? ''
+                                      : displayUnit === 'lbs'
+                                      ? `≈ ${Math.round((convertedLoad / 2.20462) * 10) / 10} kg`
+                                      : `≈ ${Math.round(convertedLoad * 2.20462 * 10) / 10} lbs`;
+                                    const loadBadgeClass = blockUnit === 'placas'
+                                      ? 'text-amber-300'
+                                      : displayUnit === 'lbs'
+                                      ? 'text-cyan-300'
+                                      : 'text-red-300';
+                                    const pairSummary = ex.pair ? (() => {
+                                      const pUnit = ex.pair.loadUnit === 'lbs' || ex.pair.loadUnit === 'placas' ? ex.pair.loadUnit : 'kg';
+                                      const pRaw = (ex.pair.targetLoad || '').split(',')[0]?.trim().replace(/,/g, '.') || '';
+                                      const pVal = parseFloat(pRaw);
+                                      if (isNaN(pVal) || pVal <= 0) return null;
+                                      const pDisp = pUnit === 'placas' ? 'placas' : previewUnitMode === 'coach' ? pUnit : previewUnitMode;
+                                      const pNum = pUnit === 'placas' || pDisp === pUnit
+                                        ? pVal
+                                        : pDisp === 'lbs'
+                                        ? Math.round(pVal * 2.20462 * 10) / 10
+                                        : Math.round((pVal / 2.20462) * 10) / 10;
+                                      const pEq = pUnit === 'placas'
+                                        ? ''
+                                        : pDisp === 'lbs'
+                                        ? ` ≈ ${Math.round((pNum / 2.20462) * 10) / 10} kg`
+                                        : ` ≈ ${Math.round(pNum * 2.20462 * 10) / 10} lbs`;
+                                      return { text: `${pNum} ${formatLoadUnitShort(pDisp)}${pEq}`, unit: pDisp };
+                                    })() : null;
                                     return (
                                     <div key={idx} className="py-3.5 flex items-start justify-between gap-4">
                                         <div className="flex items-start gap-3.5 min-w-0">
@@ -991,11 +1023,24 @@ export const AthleteHome: React.FC<Props> = ({ user, currentWorkout, availableWo
                                                     {ex.pair ? ` + ${ex.pair.name}` : ''}
                                                     {ex.supersetChain && ex.supersetChain.length > 0 ? ` (+${ex.supersetChain.length})` : ''}
                                                 </p>
-                                                <p className="text-xs text-white/60 mt-0.5 tabular-nums">
-                                                    {ex.targetSets} series × {ex.targetReps} reps
-                                                    {showLoad ? ` · ${firstLoad} ${unitShort}` : ''}
-                                                    {ex.targetRest ? ` · Descanso ${ex.targetRest}s` : ''}
-                                                    {ex.method && ex.method !== 'standard' ? ` · ${METHOD_LABEL[ex.method] || ex.method}` : ''}
+                                                <p className="text-xs text-white/60 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-1">
+                                                    <span>{ex.targetSets} series × {ex.targetReps} reps</span>
+                                                    {showLoad && (
+                                                      <span className={`font-bold ${loadBadgeClass}`}>
+                                                        · {firstLoad} {unitShort}
+                                                        {equivText ? <span className="text-white/45 font-mono text-[10px]"> ({equivText})</span> : null}
+                                                        {previewUnitMode !== 'coach' && blockUnit !== 'placas' && previewUnitMode !== blockUnit && (
+                                                          <span className="text-amber-300/90 text-[10px] font-bold"> [Coach: {parsedLoad} {blockUnit}]</span>
+                                                        )}
+                                                      </span>
+                                                    )}
+                                                    {pairSummary && (
+                                                      <span className={`font-bold ${pairSummary.unit === 'placas' ? 'text-amber-300' : pairSummary.unit === 'lbs' ? 'text-cyan-300' : 'text-red-300'}`}>
+                                                        · B: {pairSummary.text}
+                                                      </span>
+                                                    )}
+                                                    {ex.targetRest ? <span>· Descanso {ex.targetRest}s</span> : null}
+                                                    {ex.method && ex.method !== 'standard' ? <span>· {METHOD_LABEL[ex.method] || ex.method}</span> : null}
                                                 </p>
                                                 {cueText && (
                                                     <p className="text-[11px] text-cyan-300/85 mt-1 leading-relaxed">

@@ -243,7 +243,8 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
   const [touchLock, setTouchLock] = useState(false);
   const [unlockHint, setUnlockHint] = useState(false);
   const lastUnlockTapRef = useRef<number>(0);
-  const [displayUnit, setDisplayUnit] = useState<WeightUnit>(user?.preferredUnit || 'kg');
+  const [globalUnitMode, setGlobalUnitMode] = useState<'coach' | WeightUnit>('coach');
+  const [unitOverride, setUnitOverride] = useState<Record<string, WeightUnit>>({});
   const workoutWarmup = useMemo(() => getWorkoutWarmup(workout), [workout]);
   const workoutCooldown = useMemo(() => getWorkoutCooldown(workout), [workout]);
   const [warmupDone, setWarmupDone] = useState(false);
@@ -255,25 +256,36 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     if (u === 'kg' || u === 'lbs' || u === 'placas') return u;
     return getBlockLoadUnit(ex);
   };
-  const getRowUnit = (ex: WorkoutExercise, row?: TrackingRow): 'kg' | 'lbs' | 'placas' => {
-    if (getRowBlockUnit(ex, row) === 'placas') return 'placas';
-    return displayUnit;
+  const resolveUnit = (
+    ex: WorkoutExercise,
+    row: TrackingRow | undefined,
+    mode: 'coach' | WeightUnit,
+    overrides: Record<string, WeightUnit>
+  ): LoadUnit => {
+    const blockUnit = getRowBlockUnit(ex, row);
+    if (blockUnit === 'placas') return 'placas';
+    if (row?.exerciseId && overrides[row.exerciseId]) return overrides[row.exerciseId];
+    if (mode === 'kg' || mode === 'lbs') return mode;
+    return blockUnit;
   };
-  const switchDisplayUnit = (nextUnit: WeightUnit) => {
-    if (nextUnit === displayUnit) return;
-    const prevUnit = displayUnit;
-    setRawInputs({});
-    setDisplayUnit(nextUnit);
-    // Recalcular pesos ya escritos solo en ejercicios NO marcados como "placas"
-    const placasKeys = new Set<string>();
+  const getRowUnit = (ex: WorkoutExercise, row?: TrackingRow): 'kg' | 'lbs' | 'placas' => {
+    return resolveUnit(ex, row, globalUnitMode, unitOverride);
+  };
+  const convertPerformanceWeights = (
+    nextMode: 'coach' | WeightUnit,
+    nextOverrides: Record<string, WeightUnit>
+  ) => {
+    const rowUnitChanges = new Map<string, number>();
     workout.exercises.forEach(ex => {
       generateTrackingRows(ex).forEach(r => {
-        if (getRowBlockUnit(ex, r) === 'placas') {
-          placasKeys.add(`${r.exerciseId}:${r.globalIndex}`);
-        }
+        const prevU = resolveUnit(ex, r, globalUnitMode, unitOverride);
+        const nextU = resolveUnit(ex, r, nextMode, nextOverrides);
+        if (prevU === 'placas' || nextU === 'placas' || prevU === nextU) return;
+        rowUnitChanges.set(`${r.exerciseId}:${r.globalIndex}`, nextU === 'lbs' ? 2.20462 : 1 / 2.20462);
       });
     });
-    const factor = nextUnit === 'lbs' ? 2.20462 : 1 / 2.20462;
+    if (rowUnitChanges.size === 0) return;
+    setRawInputs({});
     setProgress(p => {
       const nextPerf: ProgressState['performanceData'] = { ...p.performanceData };
       Object.keys(nextPerf).forEach(exId => {
@@ -281,13 +293,29 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
         if (!entry?.weights?.length) return;
         const converted = entry.weights.map((w, idx) => {
           if (w === undefined || isNaN(w) || w <= 0) return w;
-          if (placasKeys.has(`${exId}:${idx}`)) return w;
-          return prevUnit === nextUnit ? w : Math.round(w * factor * 10) / 10;
+          const factor = rowUnitChanges.get(`${exId}:${idx}`);
+          return factor ? Math.round(w * factor * 10) / 10 : w;
         });
         nextPerf[exId] = { ...entry, weights: converted };
       });
       return { ...p, performanceData: nextPerf };
     });
+  };
+  const switchDisplayUnit = (nextMode: 'coach' | WeightUnit) => {
+    if (nextMode === globalUnitMode && Object.keys(unitOverride).length === 0) return;
+    const nextOverrides: Record<string, WeightUnit> = {};
+    convertPerformanceWeights(nextMode, nextOverrides);
+    setUnitOverride(nextOverrides);
+    setGlobalUnitMode(nextMode);
+  };
+  const toggleRowUnitOverride = (ex: WorkoutExercise, row: TrackingRow) => {
+    const blockUnit = getRowBlockUnit(ex, row);
+    if (blockUnit === 'placas') return;
+    const currentUnit = getRowUnit(ex, row);
+    const nextUnit: WeightUnit = currentUnit === 'kg' ? 'lbs' : 'kg';
+    const nextOverrides: Record<string, WeightUnit> = { ...unitOverride, [row.exerciseId]: nextUnit };
+    convertPerformanceWeights(globalUnitMode, nextOverrides);
+    setUnitOverride(nextOverrides);
   };
   const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
   const [elapsed, setElapsed] = useState(0);
@@ -708,8 +736,8 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
         : (rowUnit === 'placas'
           ? baseTarget
           : rowUnit === 'lbs'
-          ? (ghost?.weight ? Math.round(ghost.weight * 2.20462 * 10) / 10 : rawTarget)
-          : (blockUnit === 'lbs' ? Math.round((rawTarget / 2.20462) * 10) / 10 : baseTarget));
+          ? (ghost?.weight ? Math.round(ghost.weight * 2.20462 * 10) / 10 : (blockUnit === 'lbs' ? rawTarget : Math.round(rawTarget * 2.20462 * 10) / 10))
+          : (ghost?.weight ? ghost.weight : (blockUnit === 'lbs' ? Math.round((rawTarget / 2.20462) * 10) / 10 : rawTarget)));
       
       const finalReps = manualR !== undefined && !isNaN(manualR) && manualR > 0 
         ? manualR 
@@ -775,7 +803,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
     }
   };
 
-  const updateInput = (exId: string, idx: number, field: 'weights' | 'reps', val: string, rowUnit: 'kg' | 'lbs' | 'placas' = displayUnit) => {
+  const updateInput = (exId: string, idx: number, field: 'weights' | 'reps', val: string, rowUnit: 'kg' | 'lbs' | 'placas' = 'kg') => {
     let cleaned: string;
     if (field === 'weights') {
       const withDot = val.replace(/,/g, '.').replace(/[^0-9.]/g, '');
@@ -1136,7 +1164,7 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
               <div className="hidden sm:flex flex-col bg-white/5 border border-white/10 px-3 py-1 rounded-xl text-center shrink-0">
                 <span className="text-[8px] font-black uppercase tracking-wider text-cyan-400">Tonelaje</span>
                 <span className="text-xs font-black text-white tabular-nums">
-                  {displayUnit === 'lbs'
+                  {globalUnitMode === 'lbs'
                     ? `${Math.round(currentTonnage * 2.20462).toLocaleString()} LBS`
                     : `${currentTonnage.toLocaleString()} KG`}
                 </span>
@@ -1145,18 +1173,28 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex bg-black/70 p-0.5 rounded-xl border border-white/10">
+            <div className="flex bg-black/70 p-0.5 rounded-xl border border-white/10" title="Por defecto respeta la unidad exacta que asignó tu coach por ejercicio">
+              <button
+                type="button"
+                onClick={() => switchDisplayUnit('coach')}
+                className={`px-2 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all ${globalUnitMode === 'coach' && Object.keys(unitOverride).length === 0 ? 'bg-amber-400 text-black' : 'text-white/50 hover:text-white'}`}
+                title="Mostrar cada ejercicio exactamente en la unidad que indicó tu coach"
+              >
+                Coach
+              </button>
               <button
                 type="button"
                 onClick={() => switchDisplayUnit('kg')}
-                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${displayUnit === 'kg' ? 'bg-red-600 text-white' : 'text-white/50 hover:text-white'}`}
+                className={`px-2 py-1.5 rounded-lg text-[10px] font-black transition-all ${globalUnitMode === 'kg' ? 'bg-red-600 text-white' : 'text-white/50 hover:text-white'}`}
+                title="Convertir vista a KG (opcional)"
               >
                 KG
               </button>
               <button
                 type="button"
                 onClick={() => switchDisplayUnit('lbs')}
-                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${displayUnit === 'lbs' ? 'bg-cyan-500 text-black' : 'text-white/50 hover:text-white'}`}
+                className={`px-2 py-1.5 rounded-lg text-[10px] font-black transition-all ${globalUnitMode === 'lbs' ? 'bg-cyan-500 text-black' : 'text-white/50 hover:text-white'}`}
+                title="Convertir vista a LBS (opcional)"
               >
                 LBS
               </button>
@@ -1561,9 +1599,40 @@ export const LiveTracker: React.FC<Props> = ({ workout, onFinish, onExit, user }
                           <div className="flex-1 grid grid-cols-2 gap-2 sm:gap-3 min-w-0">
                             <div className="min-w-0">
                               <div className="flex justify-between items-center gap-1 mb-0.5">
-                                <span className={`text-[9px] uppercase font-black ${getRowUnit(ex, row) === 'placas' ? 'text-amber-400' : 'text-white/50'}`}>
-                                  {formatLoadUnitLabel(getRowUnit(ex, row))}
-                                </span>
+                                {(() => {
+                                  const rowUnit = getRowUnit(ex, row);
+                                  const blockUnit = getRowBlockUnit(ex, row);
+                                  const isOverridden = blockUnit !== 'placas' && rowUnit !== blockUnit;
+                                  const unitColor =
+                                    rowUnit === 'placas'
+                                      ? 'text-amber-400'
+                                      : rowUnit === 'lbs'
+                                      ? 'text-cyan-300'
+                                      : 'text-red-300';
+                                  if (rowUnit === 'placas') {
+                                    return (
+                                      <span className={`text-[9px] uppercase font-black ${unitColor}`}>
+                                        {formatLoadUnitLabel(rowUnit)}
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleRowUnitOverride(ex, row)}
+                                      title={`Coach prescribió en ${formatLoadUnitLabel(blockUnit)}. Toca para convertir solo este ejercicio a ${rowUnit === 'kg' ? 'LBS' : 'KG'}.`}
+                                      className={`inline-flex items-center gap-0.5 text-[9px] uppercase font-black ${unitColor} hover:underline shrink-0`}
+                                    >
+                                      {formatLoadUnitLabel(rowUnit)}
+                                      <span className="opacity-70 text-[8px]">⇄</span>
+                                      {isOverridden && (
+                                        <span className="text-[7px] font-bold text-amber-300/90 normal-case ml-0.5">
+                                          (Coach: {blockUnit})
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })()}
                                 {(() => {
                                   const rowUnit = getRowUnit(ex, row);
                                   const blockUnit = getRowBlockUnit(ex, row);
